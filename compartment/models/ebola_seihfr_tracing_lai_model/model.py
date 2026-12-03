@@ -6,37 +6,46 @@ Base model: Legrand J, Grais RF, Boelle PY, Valleron AJ, Flahault A.
 
 The untraced chain is Legrand's model as published: the same three competing
 exits from I, the same two from H, and the same derived routing probabilities
-theta1, delta1, delta2 (his Table 2). Three additions, all documented in
+theta1, delta1, delta2 (his Table 2). Four additions, all documented in
 model.md:
 
 1. **R and D are separate.** Legrand's single "removed" compartment holds
    survivors and buried dead together; here recoveries go to R and burials to
    D. Pure bookkeeping -- both are absorbing and non-infectious.
-2. **Safe burial of deaths in isolation.** Legrand sends every death in H to F;
-   a share ``s_iso`` here goes straight to D instead. With s_iso = 1 this
-   removes exactly theta of all deaths from the funeral route.
-3. **Source-based contact tracing**, as a parallel chain. A new infection can
-   be traced only if its source case is ever detected and the contact is listed
-   while still incubating. Traced cases run through E_T / I_T / H_T with their
-   own isolated share, delay, infectiousness, death notification and -- derived
-   from the delay -- case-fatality ratio. A separate **Case Finding &
-   Isolation** intervention changes the untraced isolated share and delay from
-   its start date (Legrand Table 5).
+2. **Safe burial of deaths in treatment centres.** Cases who are never admitted are
+   as in Legrand: they leave I for F (death) or R (recovery), and every such
+   death gets a traditional funeral. The change is for deaths in H only.
+   Legrand sends those to F as well; here a share ``s_etc`` goes straight to D
+   instead. With s_etc = 1 no death in treatment centres feeds the funeral route.
+3. **Source-based contact tracing**, as parallel chains. A new infection can
+   be traced only if its source case is ever detected. If the contact is listed
+   while still incubating, they are followed up and run through E_T / I_T / H_T
+   with their own admitted share, delay, infectiousness, death notification and
+   -- derived from the delay -- case-fatality ratio. If they are listed only
+   after symptoms have started (E_L / I_L), they are an ordinary case until the
+   team finds them, and join the traced chain from then on (after Browne,
+   Gulbudak and Webb 2015). How soon they are found depends on how soon their
+   source is detected, so it is worked out per kind of source (untraced,
+   traced, listed late, already known). Case finding (the ``case_finding_*``
+   parameters) changes the untraced admitted share and delay (a scenario after
+   Rivers et al. 2014). Both run while their entry (``contact_tracing``,
+   ``case_finding``) is in the Interventions panel, on its dates or thresholds;
+   the entry carries only those four timing fields.
+4. **The CFR depends on the wait for admission.** Legrand has one CFR. Here the
+   odds of death rise by ``cfr_or_day`` per day without admission, so traced
+   cases die less often and never-admitted cases more often (``_cfr_at_delay``).
+   Set it to 1.0 to reproduce Legrand.
 
-Legrand has no contact-tracing component: "tracing" appears once in the paper,
-in the Discussion, as a suggestion that it "could allow rapid hospitalization
-of cases after they develop the first symptoms" -- which is the mechanism
-implemented here.
+H means admitted to an Ebola treatment centre (ETC) or transit centre; a case
+at home or in a general ward is still in I.
 
-SCOPE: the tracing component represents a **home-follow-up** regime, as run in
-DRC 2026 -- listed contacts are visited daily and continue normal life. It has
-no compartment for listed-but-uninfected people, so being on a contact list
-does not change a susceptible person's risk of infection. That is correct for
-DRC (3 pre-symptomatic transfers across 75 sitreps against 36,095 contacts
-under follow-up) but wrong for a quarantine-based response such as Kenya's,
-where 92-98.5% of listed contacts were placed in 21-day quarantine. Modelling
-that would need an S_Q compartment; see model.md.
+Legrand has no contact tracing. His Discussion only suggests it could speed up
+hospitalisation after symptom onset, which is the mechanism added here: traced
+cases are admitted more often (80% vs 26%) and sooner (4.7 vs 7.0 d).
 
+Scope: tracing is home follow-up, as in DRC 2026. It does not fit a
+quarantine-based response such as Kenya's, where 92-98.5% of listed contacts
+were quarantined; see model.md.
 """
 
 import logging
@@ -50,99 +59,258 @@ from compartment.parameters import CompartmentDef
 
 logger = logging.getLogger(__name__)
 
-_MIN_DELAY_DAYS = 0.5    # floor on any onset-to-isolation delay
-_MIN_GAP_DAYS = 1.0      # floor on (onset-to-outcome - onset-to-isolation)
+_MIN_DELAY_DAYS = 0.5    # floor on any onset-to-admission delay
+# Floor on the stay in H: Di - Dh for survivors and Dd - Dh for deaths, i.e. the
+# time from onset to recovery or death, minus the time from onset to admission.
+_MIN_GAP_DAYS = 1.0
 _EPS = 1e-12
+# Stopping is quick, not gradual: a measure that ends is at zero strength
+# _STOP_DAYS later, whatever its scale-up period. It is not instantaneous
+# because the solver cannot step across a jump that large.
+_STOP_DAYS = 0.25
+# The scale-up clock of a threshold-activated intervention runs from 0 to 1,
+# the share of its scale-up completed. A clock above _CLOCK_ON means "already
+# switched on".
+_CLOCK_ON = 1e-4
+_CLOCK_MIN_DAYS = 1.0    # a step still takes a day to fill the clock, so it can latch
 
 
-def _routing(theta, Dh, Di, Dd, delta, delta_comm=None):
+def _routing(theta, Dh, Di, Dd, delta, delta_comm=None, *, s_etc):
     """Legrand's derived routing and the per-day exit rates of I and H.
 
-    ``theta1`` is chosen so that a share ``theta`` of cases is hospitalised and
-    ``delta1``/``delta2`` so that the case-fatality ratio of each arm is its
-    target (Legrand Table 2 caption). Returns flow RATES (per day) plus the exit
-    probabilities, which under competing exponential risks are independent of
-    the time of exit -- the property the tracing weights rely on.
+    A case in I has three exits that race each other: admission after Dh days,
+    recovery after Di, death after Dd. Left to race, the share admitted would be
+    set by those durations alone (45% at the defaults, 7 / 12 / 11 d), not by
+    the user. Legrand's fix is to put a weight on each exit and solve for it:
 
-    ``delta`` is the CFR of the ISOLATED arm, which is what the 2026 identity
-    measures (intra-CTE deaths / ever-isolated confirmed cases). ``delta_comm``
-    is the CFR of cases who are never isolated; left out, it equals ``delta``,
-    which is Legrand's single-CFR assumption and the shipped default. The
-    evidence points the other way (ETU admission HR 0.5, Lindblade et al. 2015;
-    odds of death x1.11 per day not hospitalised, Rosello et al. 2015), but the
-    community CFR is not identifiable from 2026 data -- community survivors are
-    almost never detected -- so the split is exposed as a parameter rather than
-    fixed at a guess. ``cfr_overall`` is returned as the realised CFR of the
-    chain, which equals ``delta`` only when the two arms agree.
+    * ``theta1`` weights the admission exit so that exactly ``theta`` of cases
+      are admitted (26% at the defaults needs theta1 = 0.174);
+    * ``delta2`` weights the death exit from H so that admitted cases die at
+      ``delta``. This is the CFR the user enters (delta_target: the CFR of a
+      case admitted after Dh days, 29%; it needs delta2 = 0.246);
+    * ``delta1`` weights the death exit from I so that cases never admitted die
+      at ``delta_comm``. The user does not enter this one: it is derived from
+      delta_target by ``_cfr_at_delay`` (34.9%; it needs delta1 = 0.329).
+
+    The user sets theta, delta_target and the three durations; theta1, delta1
+    and delta2 are internal (Legrand Table 2 caption). Returns flow RATES (per day)
+    plus the exit probabilities, which under competing exponential risks are
+    independent of the time of exit -- the property the tracing weights rely on.
+
+    ``delta`` is the CFR of the ADMITTED arm, which is what the 2026 identity
+    measures (intra-CTE deaths / ever-admitted confirmed cases). ``delta_comm``
+    is the CFR of cases who are never admitted. ``equation`` gets both from
+    delta_target by one rule, ``_cfr_at_delay``: the odds of death rise by
+    ``cfr_or_day`` for each extra day without admission. So ``delta`` equals
+    delta_target when admission comes after the entered Dh, is lower when it
+    comes sooner (traced cases 25.9%, or case finding), and ``delta_comm`` is
+    higher. Left out, ``delta_comm`` equals ``delta``, which is
+    Legrand's single-CFR assumption. ``cfr_overall`` is returned as the realised
+    CFR of the chain, which equals ``delta`` only when the two arms agree.
+
+    Deaths in H are split here by ``s_etc``: that share is buried safely
+    (H -> D), the rest go to a traditional funeral (H -> F). Legrand sends them
+    all to F, which is ``s_etc = 0``. ``s_etc`` is keyword-only and required, so
+    a caller cannot fall back to Legrand's routing by forgetting it.
 
     The gaps ``Di - Dh`` and ``Dd - Dh`` are floored so that a sampled delay at
     or beyond the course length cannot produce a negative duration.
     """
-    Dh = jnp.maximum(Dh, _MIN_DELAY_DAYS)
-    gh, gi, gd = 1.0 / Dh, 1.0 / Di, 1.0 / Dd
-    gih = 1.0 / jnp.maximum(Di - Dh, _MIN_GAP_DAYS)
-    gdh = 1.0 / jnp.maximum(Dd - Dh, _MIN_GAP_DAYS)
+    # --- Rates (per day) = 1 / duration (days); g = Legrand's gamma ---------
+    Dh = jnp.maximum(Dh, _MIN_DELAY_DAYS)  # onset -> admission, floored at 0.5 d
+    gh = 1.0 / Dh                          # admission rate          (gamma_h)
+    gi = 1.0 / Di                          # recovery rate, in I     (gamma_i)
+    gd = 1.0 / Dd                          # death rate, in I        (gamma_d)
+    # In H, the rest of the course: onset-to-outcome minus the time already
+    # spent before admission, floored at 1 d.
+    gih = 1.0 / jnp.maximum(Di - Dh, _MIN_GAP_DAYS)  # recovery rate, in H  (gamma_ih)
+    gdh = 1.0 / jnp.maximum(Dd - Dh, _MIN_GAP_DAYS)  # death rate, in H     (gamma_dh)
 
+    # --- Legrand's weights, solved so the target shares come out exactly ---
+    # CFR of cases never admitted (from _cfr_at_delay); delta if not given
     dc = delta if delta_comm is None else jnp.clip(delta_comm, 1e-6, 1.0 - 1e-6)
+    # delta1: weight on the death exit from I, so cases never admitted die at dc
     d1 = dc * gi / (dc * gi + (1.0 - dc) * gd + _EPS)
+    # delta2: weight on the death exit from H, so admitted cases die at delta
     d2 = delta * gih / (delta * gih + (1.0 - delta) * gdh + _EPS)
+    # theta1: weight on the admission exit, so exactly theta of cases are admitted
+    # (w = theta x the combined rate of the two non-admission exits)
     w = theta * (gi * (1.0 - d1) + gd * d1)
     t1 = w / (w + (1.0 - theta) * gh + _EPS)
 
-    to_H = gh * t1
-    to_R = gi * (1.0 - t1) * (1.0 - d1)
-    to_F = gd * (1.0 - t1) * d1
-    out_I = to_H + to_R + to_F + _EPS
-    h_to_F = gdh * d2
-    h_to_R = gih * (1.0 - d2)
-    out_H = h_to_F + h_to_R + _EPS
+    # --- Exit rates from I (per day, per person in I) -----------------------
+    to_H = gh * t1                         # admitted
+    to_R = gi * (1.0 - t1) * (1.0 - d1)    # recovers, never admitted
+    to_F = gd * (1.0 - t1) * d1            # dies, never admitted (body to F)
+    out_I = to_H + to_R + to_F + _EPS      # total exit rate; 1 / out_I = mean time in I
+
+    # --- Exit rates from H (per day, per person in H) -----------------------
+    h_die = gdh * d2                       # all deaths in H
+    h_to_D = s_etc * h_die                 # ... buried safely (H -> D)
+    h_to_F = (1.0 - s_etc) * h_die         # ... given a traditional funeral (H -> F)
+    h_to_R = gih * (1.0 - d2)              # recovers in H
+    out_H = h_die + h_to_R + _EPS          # total exit rate; 1 / out_H = mean stay in H
+
+    # p_* = probability of each exit = its rate / the total exit rate.
+    # _EPS (1e-12) only guards against dividing by zero.
     return {
         "to_H": to_H, "to_R": to_R, "to_F": to_F, "out_I": out_I,
-        "h_to_F": h_to_F, "h_to_R": h_to_R, "out_H": out_H,
+        "h_to_D": h_to_D, "h_to_F": h_to_F, "h_to_R": h_to_R, "out_H": out_H,
         "p_IH": to_H / out_I, "p_IF": to_F / out_I, "p_IR": to_R / out_I,
-        "p_HF": h_to_F / out_H,
-        # realised CFR of the chain: community deaths + deaths after isolation
-        "cfr_overall": (to_F + to_H * (h_to_F / out_H)) / out_I,
+        "p_HD": h_to_D / out_H, "p_HF": h_to_F / out_H,
+        "p_H_die": h_die / out_H,         # CFR of the admitted arm
+        # realised CFR of the chain: community deaths + deaths after admission
+        "cfr_overall": (to_F + to_H * (h_die / out_H)) / out_I,
     }
 
 
-def _traced_cfr(delta, or_per_day, Dh_t, Dh):
-    """CFR of traced cases, from their shorter wait for isolation.
+def _late_onset_wait(alpha_rate, listing_delay):
+    """Mean wait (days) from onset to listing when onset falls in the listing delay.
 
-    Rosello et al. (eLife 2015), pooling Kikwit 1995, Isiro 2012 (Bundibugyo)
-    and Boende 2014, put the odds of death at ``or_per_day`` per additional day
-    not hospitalised. Traced cases are isolated ``Dh - Dh_t`` days sooner, so
-    their odds are scaled by ``or_per_day ** (Dh_t - Dh)``. An odds ratio of 1
-    disables the effect.
+    The time from the start of the delay to onset is exponential (rate
+    ``alpha_rate``) cut off at the delay L, with mean 1/alpha - L*s/(1 - s),
+    s = exp(-alpha*L); the wait is what is left of L. For a short delay the
+    closed form loses all its digits, so its series L*(1/2 + alpha*L/12) is
+    used instead. This is also the whole wait of a contact whose source was
+    already known when it infected them (an admitted case, a notified body).
     """
+    u = alpha_rate * listing_delay
+    still = jnp.exp(-u)
+    exact = (listing_delay - 1.0 / alpha_rate
+             + listing_delay * still / jnp.maximum(1.0 - still, 1e-12))
+    return jnp.where(u < 1e-2, listing_delay * (0.5 + u / 12.0), exact)
+
+
+def _found_ill_wait(out_I, alpha_rate, listing_delay, then_out_I=None):
+    """Mean wait (days), from onset to listing, of a contact already ill when listed.
+
+    A contact is listed once their source case is detected, which takes the
+    source's remaining time in the community plus the listing delay. For a
+    contact whose symptoms have started before that, the wait from their own
+    onset is one of two things:
+
+    * onset came before the source was detected: the rest of the source's time
+      in the community (mean 1 / out_I, whatever has already passed), plus the
+      listing delay;
+    * onset came during the listing delay: what is left of that delay.
+
+    ``then_out_I`` is for a source that is detected only after a second stage:
+    a listed-late case who is found (leaving I_L at ``out_I``) and is detected
+    when they then leave I_T (at ``then_out_I``). Onset can then also fall in
+    the second stage, with only that stage and the listing delay left to wait.
+    """
+    still = jnp.exp(-alpha_rate * listing_delay)       # P(incubation outlasts the delay)
+    during = _late_onset_wait(alpha_rate, listing_delay)
+    p_before = alpha_rate / (alpha_rate + out_I)
+    if then_out_I is None:
+        p_during = out_I / (alpha_rate + out_I) * (1.0 - still)
+        total = p_before * (1.0 / out_I + listing_delay) + p_during * during
+        return total / (p_before + p_during)
+    p_second = out_I / (alpha_rate + out_I) * alpha_rate / (alpha_rate + then_out_I)
+    p_during = (out_I / (alpha_rate + out_I) * then_out_I / (alpha_rate + then_out_I)
+                * (1.0 - still))
+    total = (p_before * (1.0 / out_I + 1.0 / then_out_I + listing_delay)
+             + p_second * (1.0 / then_out_I + listing_delay) + p_during * during)
+    return total / (p_before + p_second + p_during)
+
+
+def _found_ill_rate(out_I, alpha_rate, listing_delay):
+    """Rate (per day) at which a listed contact who is already ill is found.
+
+    1 / (mean wait from onset to listing), see ``_found_ill_wait``. Treating
+    the wait as exponential is an approximation, as in Browne, Gulbudak and
+    Webb (2015). The rate depends on how soon the source is detected, so it is
+    worked out per kind of source (see ``_found_at_onset_share``).
+    """
+    return 1.0 / _found_ill_wait(out_I, alpha_rate, listing_delay)
+
+
+def _found_at_onset_share(wait, rho_ref, out_I):
+    """Share of a source's listed-late contacts that enter the traced chain directly.
+
+    I_L is one compartment, so it has one finding rate: ``rho_ref``, that of a
+    contact of an untraced source. A contact whose source is detected sooner
+    waits less (``wait`` days, i.e. rate 1/wait > rho_ref). Rather than a
+    compartment per kind of source, a share x of those contacts is counted as
+    found at onset (they enter E_T) and the rest waits in I_L at ``rho_ref``:
+
+        x = 1 - (out_I + rho_ref) / (out_I + 1/wait)
+
+    With that x both averages of the faster rate are reproduced exactly: the
+    share found while ill, (1/wait) / (out_I + 1/wait), and the mean days ill
+    in the community before being found or leaving, 1 / (out_I + 1/wait).
+    ``out_I`` is the rate at which the contact, once ill, leaves the community
+    on their own (the untraced chain's). Written with ``wait`` so that a source
+    already known (wait -> 0) gives x -> 1 without dividing by zero.
+    """
+    x = 1.0 - (out_I + rho_ref) * wait / (1.0 + out_I * wait)
+    return jnp.clip(x, 0.0, 1.0)
+
+
+def _cfr_at_delay(delta, or_per_day, days_unadmitted, ref_days):
+    """CFR of a case who goes ``days_unadmitted`` days after onset without admission.
+
+    The one rule behind every CFR in the model: the odds of death rise by
+    ``or_per_day`` for each additional day without admission. The direction is
+    Rosello et al. (eLife 2015; Kikwit 1995, Isiro 2012 Bundibugyo, Boende 2014:
+    odds x1.11 per day not hospitalised) and Lindblade et al. (EID 2015: ETC
+    admission halves the hazard of death); the default magnitude is calibrated.
+
+    ``delta`` and ``ref_days`` are a pair: delta (delta_target) is the CFR of a
+    case admitted after ref_days = Dh (the parameter gamma_h) days. Entering
+    Dh = 7 and delta = 29% says "a case admitted 7 days after onset dies 29% of
+    the time". Every other CFR follows from how its wait differs from Dh:
+
+    * a traced case is admitted sooner (gamma_h_t), so it dies less often;
+    * an untraced case is admitted sooner than Dh once case finding shortens
+      the delay, so it dies less often;
+    * a case never admitted stays out of a treatment centre until death (gamma_d), so it dies
+      more often.
+
+    An odds ratio of 1 gives every case the same CFR, which is Legrand.
+    """
+    # Keep delta strictly between 0 and 1, so the odds delta / (1 - delta) below
+    # stay finite (delta = 100% would divide by zero). No effect on real values.
     de = jnp.clip(delta, 1e-6, 1.0 - 1e-6)
-    odds = de / (1.0 - de) * jnp.power(or_per_day, Dh_t - Dh)
-    return odds / (1.0 + odds)
+    # CFR -> odds, then x OR once per day of difference from the reference wait.
+    # Defaults (delta 0.29, odds 0.408, OR 1.07, reference 7.0 d):
+    #   traced, admitted at 4.7 d:   x 1.07^(4.7 - 7) = x 0.856 -> 25.9%
+    #   never admitted, until 11 d:  x 1.07^(11 - 7)  = x 1.311 -> 34.9%
+    odds = de / (1.0 - de) * jnp.power(or_per_day, days_unadmitted - ref_days)
+    return odds / (1.0 + odds)  # odds -> CFR
 
 
-# Interventions described by a single Legrand effect size: adherence is not a
-# user input for these, it is pinned to 100%.
+# The three transmission interventions: each multiplies one transmission
+# coefficient by (1 - coverage x effectiveness). A coverage left out of the
+# config is read as 100%, not 0 (see __init__).
 _SINGLE_EFFECT_INTERVENTIONS = frozenset(
     {"community_intervention", "hospital_intervention", "funeral_intervention"}
 )
 
-# Every effect in this model is applied by _ramp(), which activates on a date and
-# nothing else, and all five interventions declare target_rates=[], which makes
-# the framework's own threshold branch a no-op. A prevalence threshold therefore
-# cannot do anything here, so the model does not declare these two generic fields.
-# NOTE this is a declaration of intent, not a guarantee about the form: the
-# results UI renders a fixed set of controls per intervention instead of reading
-# the declared parameter list, so "By Threshold" still appears there. An
-# intervention configured that way, with no start date, is inert - see the
-# description of each intervention and the Known edge cases in model.md.
-_UNUSED_INTERVENTION_FIELDS = ("start_threshold", "end_threshold")
+# The two interventions that change no transmission coefficient. They only
+# schedule a measure whose size is set by disease parameters, so their entries
+# in the Interventions panel carry the four timing fields and nothing else.
+_TIMING_ONLY_INTERVENTIONS = ("contact_tracing", "case_finding")
+_TIMING_FIELDS = frozenset({"start_date", "end_date", "start_threshold", "end_threshold"})
 
-# The framework hands every intervention the same two generic fields, labelled
-# "Adherence" and "Transmission Reduction". Those names fit the three
-# transmission interventions but not tracing and case finding, which repurpose
-# the fields entirely. Relabelling them here is the only lever the model has;
-# whether the results UI honours it is for the platform to say, so every
-# description spells the meaning out in words as well.
+# Each intervention carries a clock: a compartment holding the share of its
+# scale-up completed, from 0 to 1. Its strength is read from that clock rather
+# than from the calendar, which is what lets a prevalence threshold activate it
+# - a threshold can switch on at any time, so there is no fixed date to scale up
+# from. The _total suffix keeps these five out of the delivered time series
+# (the framework drops every such column) and out of the population sum N.
+_ELAPSED_COMPARTMENT = {
+    "community_intervention": "community_elapsed_total",
+    "hospital_intervention": "hospital_elapsed_total",
+    "funeral_intervention": "funeral_elapsed_total",
+    "contact_tracing": "tracing_elapsed_total",
+    "case_finding": "case_finding_elapsed_total",
+}
+
+# The framework labels every intervention's two generic fields "Adherence" and
+# "Transmission Reduction". For these three that is nearly right, but coverage
+# and effectiveness say it better, so they are relabelled here. The results UI
+# may or may not honour the label, so every description also spells it out.
 _FIELD_LABELS = {
     "community_intervention": {"adherence_min": "Coverage",
                                "transmission_percentage": "Effectiveness"},
@@ -150,53 +318,96 @@ _FIELD_LABELS = {
                               "transmission_percentage": "Effectiveness"},
     "funeral_intervention": {"adherence_min": "Safe-Burial Completion",
                              "transmission_percentage": "Effectiveness"},
-    "contact_tracing": {"adherence_min": "Contact Follow-up Rate (f)",
-                        "transmission_percentage": "Contact Listing Completeness (c)"},
-    "case_finding": {"adherence_min": "Onset-to-Isolation Delay Reduction",
-                     "transmission_percentage": "Isolated Share After Intervention"},
 }
 
 
 class EbolaSeihfrTracingLaiModel(Model):
     """Legrand's SEIHFR Ebola model with contact tracing and case finding."""
 
-    # Cumulative counters that are published as output series in their own
-    # right, rather than hidden behind the framework's ``_total`` filter. They
-    # are running totals, so they are NOT part of the S+E+I+H+E_T+I_T+H_T+F+R+D
-    # population sum; anything checking that sum must skip them.
-    CUMULATIVE_OUTPUTS = ("Confirmed", "KnownContact", "Deaths", "Listed")
+    # The two cumulative counters published as output series in their own
+    # right: the pair to set against a situation report. They are running
+    # totals, so they are NOT part of the population sum (S, E, I, H, F, R, D
+    # and the tracing compartments E_T, I_T, H_T, E_L, I_L); anything checking
+    # that sum must skip them. Every other counter is
+    # hidden behind the framework's ``_total`` filter (see _TOTAL_COMPARTMENTS).
+    CUMULATIVE_OUTPUTS = ("Confirmed", "ConfirmedDeaths")
 
-    # Display / output groups. Each population key has a matching cumulative
-    # ``<key>_total``; the two CUMULATIVE_OUTPUTS are already cumulative.
+    # The nine series delivered to the platform. The tracing chains are merged
+    # into Legrand's compartments, so the output is his S-E-I-H-F-R(-D) plus the
+    # two counters above; E_T / I_T / H_T (followed-up contacts) and E_L / I_L
+    # (contacts listed only after onset) stay separate inside the model. Each
+    # population key has a matching cumulative ``<key>_total``, which is what
+    # the framework reports for the group, so E_total / I_total / H_total count
+    # ALL chains.
     COMPARTMENT_DELTA_GROUPING = {
         "S": ["S"],
-        "E": ["E"],
-        "I": ["I"],
-        "H": ["H"],
-        "E_T": ["E_T"],
-        "I_T": ["I_T"],
-        "H_T": ["H_T"],
+        "E": ["E", "E_T", "E_L"],
+        "I": ["I", "I_T", "I_L"],
+        "H": ["H", "H_T"],
         "F": ["F"],
         "R": ["R"],
         "D": ["D"],
         "Confirmed": ["Confirmed"],
-        "KnownContact": ["KnownContact"],
-        "Deaths": ["Deaths"],
-        "Listed": ["Listed"],
+        "ConfirmedDeaths": ["ConfirmedDeaths"],
     }
 
     _TOTAL_COMPARTMENTS = (
-        ("E_total", "Untraced Infections Total", "Cumulative infections not traced."),
-        ("I_total", "Untraced Onsets Total", "Cumulative symptom onsets among untraced cases."),
-        ("H_total", "Untraced Isolations Total", "Cumulative isolations of untraced cases."),
-        ("E_T_total", "Traced Infections Total",
-         "Cumulative infections in listed contacts who were followed up."),
-        ("I_T_total", "Traced Onsets Total", "Cumulative onsets among traced contacts."),
-        ("H_T_total", "Traced Isolations Total", "Cumulative isolations of traced contacts."),
+        # Labels and descriptions follow the compartment names. "Exposed" is the
+        # SEIR sense: infected and incubating, not merely in contact with a case.
+        ("E_total", "Exposed Total",
+         "Cumulative newly exposed (infected, incubating): entries into E, all chains."),
+        ("I_total", "Infectious Total",
+         "Cumulative newly infectious (symptom onsets): entries into I, all chains."),
+        ("H_total", "Admitted Total",
+         "Cumulative newly admitted (admissions): entries into H, all chains."),
+        ("E_T_total", "Exposed (traced) Total",
+         "Cumulative newly exposed among listed, followed-up contacts: entries into E_T; "
+         "part of E_total. Mostly contacts listed while incubating; also the share of "
+         "listed-late contacts that is counted as found at onset."),
+        ("I_T_total", "Infectious (traced) Total",
+         "Cumulative symptom onsets in the traced chain (E_T to I_T); part of I_total. "
+         "Contacts found already ill are in FoundIll_total."),
+        ("H_T_total", "Admitted (traced) Total",
+         "Cumulative newly admitted among traced contacts: entries into H_T; "
+         "part of H_total."),
+        ("E_L_total", "Exposed (listed late) Total",
+         "Cumulative newly exposed among contacts who will be listed only after their "
+         "symptoms start and who wait in the community until then: entries into E_L; part "
+         "of E_total."),
+        ("FoundIll_total", "Contacts Found Ill Total",
+         "Cumulative listed contacts found already ill by the tracing team, who are treated "
+         "as traced contacts from then on: transfers from I_L to I_T, plus the listed-late "
+         "contacts counted as found at onset (counted when infected)."),
+        ("Deaths_total", "Deaths Total",
+         "Cumulative Ebola deaths in all settings, confirmed or not (= F + D)."),
+        # Listed_total: infected people listed as contacts while still incubating.
+        # KnownContact_total: confirmed cases who were on a contact list before
+        # they were confirmed -- cases found among contacts, not source cases.
+        ("KnownContact_total", "Listed Contacts Confirmed Total",
+         "Confirmed cases who were on a contact list before they were confirmed: those listed "
+         "while incubating, and those found already ill. KnownContact_total / Confirmed is the "
+         "situation-report indicator (confirmed cases who were known contacts) that c was "
+         "calibrated to."),
+        ("Listed_total", "Listed Contacts Infected Total",
+         "Cumulative infections in people listed as contacts while still incubating: "
+         "infections whose source was detected in time, times c. A share f of them is "
+         "followed up and enters E_T."),
         ("F_total", "Traditional Burials Pending Total",
          "Cumulative deaths entering F (bodies given a traditional funeral)."),
         ("R_total", "Recovered Total", "Cumulative recoveries."),
         ("D_total", "Burials Total", "Cumulative burials (safe or traditional) = deaths, lagged."),
+        # Scale-up clocks: the share of each intervention's scale-up completed.
+        # Used to scale up interventions that are activated by threshold.
+        ("community_elapsed_total", "Community Control Scale-up Clock",
+         "Share of the scale-up of community transmission control completed, 0 to 1."),
+        ("hospital_elapsed_total", "Treatment-Centre Control Scale-up Clock",
+         "Share of the scale-up of treatment-centre infection control completed, 0 to 1."),
+        ("funeral_elapsed_total", "Safe-Burial Scale-up Clock",
+         "Share of the scale-up of safe burial completed, 0 to 1."),
+        ("tracing_elapsed_total", "Contact Tracing Scale-up Clock",
+         "Share of the scale-up of contact tracing completed, 0 to 1."),
+        ("case_finding_elapsed_total", "Case Finding Scale-up Clock",
+         "Share of the scale-up of active case finding completed, 0 to 1."),
     )
 
     @classmethod
@@ -216,10 +427,12 @@ class EbolaSeihfrTracingLaiModel(Model):
         Args:
             schema (ParameterSchemaBuilder): Builder supplied by the framework.
                 This method populates it with the model info and metadata, the
-                ten population compartments and the four cumulative output
-                series, the transmission coefficients, the disease
-                parameters, the two transmission edges and the five
-                interventions.
+                twelve population compartments, the two cumulative output series
+                and the nineteen internal columns, the transmission
+                coefficients, the disease parameters (contact tracing and case
+                finding among them), the two transmission edges and the five
+                interventions: three transmission interventions, and contact
+                tracing and case finding, whose entries carry only their timing.
 
         Returns:
             None: The schema is populated in place.
@@ -228,19 +441,16 @@ class EbolaSeihfrTracingLaiModel(Model):
             disease_type="ebola_seihfr_tracing_lai",
             label="Ebola – SEIHFR, contact tracing (Lai, after Legrand et al. 2007)",
             description=(
-                "Legrand et al. (2007) SEIHFR Ebola model with community, isolation and "
+                "Legrand et al. (2007) SEIHFR Ebola model with community, treatment centres and "
                 "traditional-burial transmission, extended with source-based contact "
-                "tracing and case finding. Defaults: 2026 Bundibugyo virus disease "
-                "outbreak, DRC."
+                "tracing and case finding."
             ),
         )
         schema.set_model_metadata(
             authors=[
+                # Legrand et al. are credited in the citations, the label and the
+                # description, not as authors of this extension.
                 {"name": "Yingsi Lai", "affiliation": "WHO Hub for Pandemic and Epidemic Intelligence"},
-                {
-                    "name": "Judith Legrand, R F Grais, P Y Boelle, A J Valleron, A Flahault",
-                    "affiliation": "INSERM UMR-S 707 / Universite Pierre et Marie Curie (base model)",
-                },
             ],
             license="Apache-2.0",
             citations=[
@@ -266,46 +476,54 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "virus Ebola (Bundibugyo), 2026.",
             ],
             model_type=(
-                "Compartmental (deterministic SEIHFR with a parallel contact-tracing chain)"
+                "Compartmental (deterministic SEIHFR with parallel contact-tracing chains)"
             ),
-            diseases=["Ebola virus disease"],
+            diseases=["Ebola disease"],
             transmission_routes=[
                 "Direct contact in the community (incl. health facilities before diagnosis)",
-                "Isolation unit / ETU",
+                "Treatment centre (ETC)",
                 "Traditional burial",
             ],
             questions_answered=[
                 "How do case finding, contact tracing, infection control and safe burials "
-                "combine to change cases, deaths and isolation-bed demand?",
-                "What contact-listing completeness is needed to bring Rc below 1, and what "
-                "is the most tracing can achieve given that most cases are never detected?",
+                "combine to change confirmed cases and deaths?",
+                "How much can contact tracing add when only the contacts of detected cases "
+                "can be listed, and how does that compare with finding cases sooner?",
             ],
             key_assumptions=[
                 "Homogeneous mixing within one population (one health zone per run).",
                 "Legrand's competing-risk exits with exponential stage durations, so the "
-                "time a case leaves I is independent of whether it is isolated, dies or "
-                "recovers; the entered onset-to-isolation delay is a route rate, not the "
+                "time a case leaves I is independent of whether it is admitted, dies or "
+                "recovers; the entered onset-to-admission delay is a route rate, not the "
                 "realised wait.",
-                "The case-fatality ratio is the same in the community and in isolation; "
-                "traced cases differ only through the survival benefit of earlier isolation.",
-                "Only infections caused by detected cases can be traced, and only if the "
-                "contact is listed while still incubating.",
+                "The case-fatality ratio depends on the wait for admission: the odds of death "
+                "rise by a fixed factor (cfr_or_day) for each day without it. The entered CFR "
+                "is that of a case admitted after the entered onset-to-admission delay; cases "
+                "admitted sooner (traced cases, case finding) die less often and cases never "
+                "admitted die more often.",
+                "Only infections caused by detected cases can be traced. A contact listed while "
+                "still incubating is followed up from before onset. A contact listed after "
+                "symptoms start is an ordinary case until the team finds them, and is treated "
+                "as a traced contact from then on.",
                 "Contact tracing is home follow-up, not quarantine: listed contacts who are "
                 "not infected keep their normal exposure and transmission, so tracing acts "
                 "only by finding infected people sooner (DRC 2026 regime).",
-                "Transmission interventions are step functions from their start date; "
-                "contact tracing and case finding scale up linearly.",
+                "Each transmission intervention starts on a date or at a prevalence "
+                "threshold and scales up linearly over its own scale-up period (0 gives "
+                "Legrand's step). Contact tracing and case finding are scheduled the same "
+                "way and also scale up linearly.",
             ],
             applicability=(
                 "A filovirus outbreak in a single population where transmission runs "
-                "through community contact, isolation units and traditional burial, and the "
+                "through community contact, treatment centres and traditional burial, and the "
                 "response is built from case finding, contact tracing, infection control "
                 "and safe burial. Defaults describe the 2026 Bundibugyo outbreak in DRC; "
                 "the structure is Legrand's and applies to Sudan and Zaire virus outbreaks "
                 "once the parameters are changed. Comparing control measures against each "
-                "other: which lever moves Rc, and by how much, including the ceiling on "
-                "contact tracing. Reproducing Legrand et al. (2007) exactly, by setting "
-                "s_iso = 0, cfr_or_day = 1.0 and leaving contact tracing switched off. A "
+                "other: which lever reduces cases and deaths, and by how much, including "
+                "the ceiling on contact tracing. Reproducing Legrand et al. (2007) exactly, "
+                "by setting s_etc = 0, cfr_or_day = 1.0 and the scale-up periods to 0, and "
+                "leaving the contact_tracing and case_finding entries out of the scenario. A "
                 "single health zone at a time. For several zones, run each with its own "
                 "beta scale and community reduction refitted to that zone's incidence."
             ),
@@ -316,23 +534,24 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "A quarantine-based "
                 "response. Listed contacts who are not infected are not removed from the "
                 "mixing pool, so for a programme that quarantines contacts (Kenya 2026, "
-                "92-98.5% quarantined) this model overstates spread. Isolation-bed "
-                "planning. The isolation stay is the remainder of the course (4.71 days "
-                "untraced, 7.06 traced) while real discharge requires two negative PCR "
+                "92-98.5% quarantined) this model overstates spread. Treatment-centre bed "
+                "planning. The treatment-centre stay is the remainder of the course (4.71 days "
+                "untraced, 7.04 traced) while real discharge requires two negative PCR "
                 "tests, so bed demand is understated. Small introductions and fadeout. The "
                 "model is deterministic and has no outbreak-size distribution; use a "
-                "stochastic model instead. Mortality effects of case finding. Untraced "
-                "mortality does not respond to the onset-to-isolation delay, so "
-                "case-finding scenarios are transmission results only. Spread between "
+                "stochastic model instead. Precise estimates of deaths averted by earlier "
+                "admission. The CFR responds to the wait for admission through one fitted "
+                "odds ratio (cfr_or_day), so the mortality benefit of case finding and "
+                "tracing is indicative only. Spread between "
                 "administrative zones. There is no mobility term; zones run independently."
             ),
             constraints=(
                 "One homogeneously mixing population per zone; no age structure, no contact "
                 "matrix, no travel between zones. Deterministic ODE; stage durations are "
                 "exponential, where the 2026 data imply a shape parameter of about 4-5 for "
-                "incubation and onset-to-death. No capacity limits on isolation beds or "
+                "incubation and onset-to-death. No capacity limits on treatment-centre beds or "
                 "tracing teams, although Nord-Kivu treatment centres ran at 90-143% "
-                "occupancy in 2026. No escape from isolation (no H to I leak), although "
+                "occupancy in 2026. No escape from treatment centres (no H to I leak), although "
                 "absconding is measured and Oraby et al. fit it at 0.034/day. The "
                 "population N is fixed and includes the dead, as in Legrand; there are no "
                 "births, deaths from other causes or migration. Runs spanning more than "
@@ -340,7 +559,7 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "caps the number of output points."
             ),
             biases=(
-                "The community / isolation / burial split of R0 (85 / 1.5 / 13.5 percent) "
+                "The community / treatment centre / burial split of R0 (85 / 1.5 / 13.5 percent) "
                 "is a prior, not a measurement: no 2026 study identifies it, because place "
                 "of acquisition is not recorded on the case investigation form. It drives "
                 "how much safe burial and infection control can achieve; run the burial "
@@ -348,10 +567,10 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "different dates - delays from May-June, the known-contact share from July, "
                 "theta, CFR, burials and follow-up from October - not one snapshot. "
                 "Contact-listing completeness is calibrated to a known-contact share last "
-                "published on 12 July 2026, so that target is four months stale. "
-                "Onset-to-isolation rests on onset-to-sampling as a proxy, which "
+                "published on 12 July 2026, so that target is almost five months old. "
+                "Onset-to-admission rests on onset-to-sampling as a proxy, which "
                 "post-mortem swabs inflate, so the delay is if anything an upper bound. "
-                "Pre-isolation infectiousness of traced cases is left at 100%, which is "
+                "Pre-admission infectiousness of traced cases is left at 100%, which is "
                 "deliberately conservative: the benefit of tracing is if anything "
                 "understated. The generation interval is 18.8 days here against the 15.3 "
                 "days that 2026 analyses borrow from West Africa, no Bundibugyo serial "
@@ -359,28 +578,36 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "in this model. Contact follow-up of 86% is Ituri's own measured rate "
                 "averaged over the fitted period, but it rose through it (78% mid-July, "
                 "88% late August, 93% late October) and the model holds it constant; other "
-                "provinces ran 73-99% on the same day."
+                "provinces ran 73-99% on the same day. The odds ratio of death per day "
+                "without admission (cfr_or_day) is fitted to the same two severity "
+                "indicators it is then compared with, so that agreement is a consistency "
+                "check, not independent validation."
             ),
             validation=(
                 "Reproduces Legrand et al. (2007) Table 4 with his own parameters: Kikwit "
                 "R0 = 2.69 (community 0.50, hospital 0.42, burial 1.77) and Gulu R0 = 2.67 "
                 "(2.60, 0.007, 0.07), checked in tests against an independently written "
-                "implementation of his Table 2 transitions. Two 2026 severity indicators "
-                "are matched by construction - community share of confirmed deaths 0.619 "
-                "(reported 0.621) and confirmed-case CFR 0.484 (0.486) - and the other "
-                "three follow from those two as algebra, not as independent agreement: "
-                "intra-CTE deaths per confirmed case is identically CFR x (1 - community "
-                "share), and confirmed-ever-isolated is that divided by the CFR of the "
-                "isolated arm, which is how delta was pinned in the first place. What is "
-                "genuinely external: confirmed-ever-isolated 0.636 falls inside the "
-                "measured 0.556-0.698 bracket, the no-recorded-outcome share 0.064 stays "
-                "under its 0.1425 ceiling, and ascertainment 0.409 sits in the 0.41-0.50 "
+                "implementation of his Table 2 transitions. With the tracing chains included "
+                "(16% of confirmed cases), two 2026 severity indicators are matched: "
+                "community share of confirmed deaths 0.620 (reported 0.621) and "
+                "confirmed-case CFR 0.486 (0.486). One fitted number does both: the odds "
+                "of death rise 1.07x per day without admission (cfr_or_day), inside the "
+                "range of Rosello et al. (1.11), which gives traced cases a CFR of 25.9% "
+                "and never-admitted cases 34.9% against 29% for a case admitted at Dh. The "
+                "CFR of admitted cases, 0.284, sits inside the 0.264-0.331 bracket from "
+                "the published counts. External checks: confirmed-ever-admitted 0.650 "
+                "falls inside the measured 0.556-0.698 bracket, the no-recorded-outcome "
+                "share 0.049 stays under its "
+                "0.1425 ceiling, and ascertainment 0.46 sits in the 0.41-0.50 "
                 "independently inferred by epiforecasts. Two regimes of Ituri's own curve "
                 "pin the two free quantities separately: the 15 Jun - 25 Jul 2026 climb "
-                "gives R = 1.81 with safe burial, isolation IPC and tracing already "
-                "running, which inverts to R0 = 2.02 (bounded 1.81-2.02), and the 1 Aug - "
-                "25 Oct plateau gives R = 0.83, which the default Rc of 0.830 reproduces "
-                "at r = -0.0095/day. The province was chosen over the national curve "
+                "gives R = 1.81 with safe burial, treatment-centre IPC and tracing already "
+                "running, which inverts to R0 = 2.03 (bounded 1.81-2.03), and the 1 Aug - "
+                "25 Oct plateau gives R = 0.83, which the default Rc of 0.831 reproduces "
+                "at r = -0.0095/day. Out of sample (data after 25 October set no "
+                "parameter), cumulative confirmed cases on 3, 17 and 24 November and "
+                "1 December 2026 are within 1% of the reports. The province was chosen over "
+                "the national curve "
                 "because the national series superimposes eight provinces and inverts to "
                 "only 1.56. No single run reproduces the whole 2026 trajectory and the "
                 "model is not meant to: it is single-zone, so it cannot produce the "
@@ -388,68 +615,53 @@ class EbolaSeihfrTracingLaiModel(Model):
             ),
         )
 
-        # --- Compartments (Legrand's six, with R/D split and the traced chain) ---
+        # --- Compartments (Legrand's six, with R/D split and the tracing chains) ---
         add = schema.add_compartment
         add("S", "Susceptible", "Not yet infected.")
-        add("E", "Exposed (untraced)", "Incubating; not a followed-up contact.")
+        # E / I / H are delivered with their traced counterparts added in (see
+        # COMPARTMENT_DELTA_GROUPING), so their labels describe the merged series.
+        add("E", "Exposed", "Incubating. Delivered as untraced plus listed contacts "
+            "(E + E_T + E_L).")
         add("I", "Infectious in the community",
-            "Symptomatic and not yet isolated — community, households, and general health "
-            "facilities before diagnosis.", infective=True)
-        add("H", "Isolated (ETU)", "In an isolation unit.", infective=True)
+            "Symptomatic and not yet admitted — community, households, and general health "
+            "facilities before diagnosis. Delivered as I + I_T + I_L.", infective=True)
+        add("H", "In treatment centre (ETC)", "In a treatment centre. Delivered as H + H_T.",
+            infective=True)
         add("F", "Dead, awaiting traditional burial",
             "Body infectious during a traditional funeral.", infective=True)
         add("R", "Recovered", "Survived; no longer infectious.")
         add("D", "Dead, buried", "Buried (safely, or after a traditional funeral).")
-        add("E_T", "Exposed (traced contact)", "Incubating listed contact under follow-up.")
+        add("E_T", "Exposed (traced contact)",
+            "Incubating listed contact under follow-up. Internal: delivered within E.")
         add("I_T", "Infectious in the community (traced)",
-            "Symptomatic traced contact, not yet isolated.", infective=True)
-        add("H_T", "Isolated, traced", "Traced contact in an isolation unit.", infective=True)
+            "Symptomatic traced contact, not yet admitted. Internal: delivered within I.",
+            infective=True)
+        add("H_T", "In treatment centre, traced",
+            "Traced contact in a treatment centre. Internal: delivered within H.", infective=True)
+        add("E_L", "Exposed (listed late)",
+            "Incubating contact who will be listed only after symptoms start. Internal: "
+            "delivered within E.")
+        add("I_L", "Infectious in the community (listed late)",
+            "Symptomatic contact not yet found by the tracing team. Internal: delivered "
+            "within I.", infective=True)
 
         # --- Cumulative output series (running totals, not population) ------
         add("Confirmed", "Confirmed cases (cumulative)",
-            "Cumulative infections that will become confirmed cases - detected at isolation, "
-            "as a notified community death, or while ill in the community - counted at the "
-            "moment of infection. All three routes end in laboratory confirmation, so this "
-            "is CONFIRMED cases only: the model has no probable-case concept, and a "
-            "situation report's case total (confirmed + probable) is therefore larger. "
-            "Detection is 0.41 for an untraced case and 0.84 for a traced one, so this sits "
-            "well below cumulative onsets (I_total + I_T_total): compare THIS with a "
-            "reported confirmed-case count, not onsets. A running total, not a population "
-            "compartment.")
-        add("KnownContact", "Confirmed known contacts (cumulative)",
-            "Of Confirmed, the cases already listed as contacts when they were infected. "
-            "KnownContact / Confirmed is the model's version of the situation-report "
-            "indicator 'new confirmed cases who were known contacts' - 0.15 at the "
-            "defaults, which is what the listing completeness c was calibrated to. "
-            "A running total, not a population compartment.")
-        add("Deaths", "Deaths (cumulative, all settings)",
-            "Cumulative Ebola deaths wherever they occur - in an isolation unit or in the "
-            "community. This is ALL deaths, which is NOT the situation-report figure: a "
-            "sitrep counts deaths among confirmed cases, and the 43% of community deaths "
-            "that are never alerted and swabbed never become confirmed. At the defaults "
-            "the model implies 0.290 deaths per symptomatic case against 0.198 confirmed "
-            "deaths, so this series runs about 1.47x the reported count, and Deaths / "
-            "Confirmed is 0.71 rather than the confirmed-case CFR of 0.484. The "
-            "compartment D is bodies already buried: deaths in isolation reach D directly "
-            "when s_iso is 100%, only the community share passes through F, so D lags "
-            "this by less than the full burial time (about 1.4 d at the defaults, not "
-            "2.0). A running total, not a population compartment.")
-        add("Listed", "Infections in listed contacts (cumulative)",
-            "Cumulative infections in people who were already on a contact list when they "
-            "were infected, whether or not the follow-up visit reached them; the share that "
-            "was reached is the traced chain (E_T_total). This counts INFECTED listed "
-            "contacts, not the number of contacts listed - the model has no compartment for "
-            "listed people who never get infected. A running total, not a population "
-            "compartment.")
+            "Cumulative confirmed cases, counted on the day they are confirmed: at admission, "
+            "at a notified death in the community, or when a community survivor is detected. "
+            "Compare with a reported confirmed-case count.")
+        add("ConfirmedDeaths", "Confirmed deaths (cumulative)",
+            "Cumulative deaths among confirmed cases, counted on the day of death: deaths in "
+            "treatment centres and notified deaths in the community. ConfirmedDeaths / Confirmed is "
+            "the confirmed-case CFR.")
 
         # --- Framework edges (everything else is routed by hand) ------------
         schema.add_transmission_parameter(
             source="E", target="I", variable_name="alpha",
             label="Incubation Period (E->I)",
             description=(
-                "Mean incubation period, shared by the traced and untraced chains. It "
-                "also sets how long a contact stays listable: a contact can only be "
-                "traced if still incubating when the listing happens."
+                "Mean incubation period, shared by all chains. It decides whether a contact is "
+                "still incubating when listed."
             ),
             default=8.0, default_min=6.3, default_max=12.0,
             min_value=1.0, max_value=30.0, unit="days", value_type=ValueType.DAYS,
@@ -458,62 +670,54 @@ class EbolaSeihfrTracingLaiModel(Model):
             source="F", target="D", variable_name="gamma_f",
             label="Death-to-Burial Period (F->D)",
             description=(
-                "Mean time a body remains infectious and accessible before a traditional "
-                "funeral concludes. It is also the lag between a death and the burial "
-                "that records it, so the D compartment trails the Deaths series by it."
+                "Mean time a body stays infectious before a traditional funeral ends. Also the "
+                "lag between a death and its burial (F -> D)."
             ),
             default=2.0, default_min=1.0, default_max=4.0,
             min_value=0.5, max_value=14.0, unit="days", value_type=ValueType.DAYS,
         )
 
-        # --- Transmission coefficients (DRC 2026) ---------------------------
-        # R0 = 2.02, split community 85% / isolation 1.5% / burial 13.5%, inverted
-        # through the route integrals in model.md. R0 comes from Ituri's own climb
-        # (15 Jun - 25 Jul 2026, R = 1.81 with early measures already running), not
-        # from the 2026 literature estimates, whose centre of 2.5 is case-based and
-        # inflated by the May-July testing scale-up. Ranges span R0 = 1.8-3.7.
+        # --- Transmission coefficients --------------------------------------
         schema.add_parameter(
             name="betaI", label="Transmission Rate — Community (βI)",
             description=(
-                "Per-day transmission from symptomatic cases not yet isolated: community, households, "
+                "Per-day transmission from symptomatic cases not yet admitted: community, households, "
                 "and general health facilities, private clinics and traditional healers before "
-                "diagnosis. The three beta values are obtained by splitting R0 across the three "
-                "routes, not fitted; the split and its evidence are in model.md."
+                "diagnosis."
             ),
-            value_type=ValueType.RATE, default=0.1638, default_min=0.1459, default_max=0.3000,
+            value_type=ValueType.RATE, default=0.1651, default_min=0.1465, default_max=0.3012,
             min_value=0.0, max_value=5.0, unit="per day",
         )
         schema.add_parameter(
-            name="betaH", label="Transmission Rate — Isolation (βH)",
+            name="betaH", label="Transmission Rate — Treatment Centre (βH)",
             description=(
-                "Per-day transmission from patients inside an isolation unit (ETU, transit centre), "
-                "including staff, patient attendants and suspects held awaiting results. Read it as "
-                "an isolation effectiveness: betaH = (1 - eps) x betaI. At betaH = 0 the Isolation- "
-                "Unit Infection Control intervention does nothing, whatever value it is given."
+                "Per-day transmission from patients inside a treatment centre, including to staff "
+                "and attendants. Can be read as a treatment-centre effectiveness: betaH = (1 - "
+                "effectiveness) x betaI. At 0 the Treatment-Centre Infection Control intervention "
+                "has no effect."
             ),
-            value_type=ValueType.RATE, default=0.0247, default_min=0.0, default_max=0.0494,
+            value_type=ValueType.RATE, default=0.0249, default_min=0.0, default_max=0.0498,
             min_value=0.0, max_value=5.0, unit="per day",
         )
         schema.add_parameter(
             name="betaF", label="Transmission Rate — Traditional Burial (βF)",
             description=(
-                "Per-day transmission from the body during a traditional funeral. This is the "
-                "BASELINE coefficient, with every body reaching F given a traditional funeral: safe "
-                "burial in the community is applied by its own intervention and safe burial of deaths "
-                "in isolation by s_iso, so do not discount it for current burial coverage."
+                "Per-day transmission from a body during a traditional funeral. Enter the value "
+                "before any safe burial: safe burial is applied separately, by the Safe Burial "
+                "intervention for community deaths and by s_etc for deaths in treatment centres."
             ),
-            value_type=ValueType.RATE, default=0.6354, default_min=0.5661, default_max=1.1637,
+            value_type=ValueType.RATE, default=0.5307, default_min=0.4710, default_max=0.9681,
             min_value=0.0, max_value=5.0, unit="per day",
         )
 
         # --- Natural history and care (FLOAT = days, used directly) ---------
         schema.add_parameter(
-            name="gamma_h", label="Onset to Isolation, untraced (days)",
+            name="gamma_h", label="Onset to Admission, untraced (days)",
             description=(
-                "Mean delay from symptom onset to isolation, as Legrand's route rate 1/gamma_h. NOTE "
-                "this is not the realised wait: under competing exponential exits the time a case "
-                "leaves I is independent of which exit it takes, so the realised mean time in I is "
-                "about 10.5 d at the defaults, pinned by the cases who are never isolated."
+                "Mean delay from symptom onset to admission for untraced cases (Dh). The "
+                "admitted-arm CFR (delta_target) is the CFR of a case admitted after this delay. "
+                "Because admission competes with recovery and death, the average time a case "
+                "actually spends in the community is longer than this value."
             ),
             value_type=ValueType.FLOAT, default=7.0, default_min=5.0, default_max=10.0,
             min_value=0.5, max_value=30.0, unit="days",
@@ -521,9 +725,8 @@ class EbolaSeihfrTracingLaiModel(Model):
         schema.add_parameter(
             name="gamma_i", label="Onset to End of Infectiousness, Survivors (days)",
             description=(
-                "Mean time from onset to the end of infectiousness in survivors. It is shorter than a "
-                "treatment-centre stay, because discharge requires two negative PCR tests, so "
-                "isolation-bed demand is understated."
+                "Mean time from symptom onset to the end of infectiousness in survivors. Shorter "
+                "than a treatment-centre stay, so treatment-centre bed demand is understated."
             ),
             value_type=ValueType.FLOAT, default=12.0, default_min=10.0, default_max=17.0,
             min_value=1.0, max_value=40.0, unit="days",
@@ -537,49 +740,33 @@ class EbolaSeihfrTracingLaiModel(Model):
             min_value=1.0, max_value=40.0, unit="days",
         )
         schema.add_parameter(
-            name="theta_target", label="Isolated Share, untraced (θ)",
+            name="theta_target", label="Admitted Share, untraced (θ)",
             description=(
-                "Share of untraced symptomatic cases who are ever isolated; Legrand's theta_1 is "
-                "derived so that this share is realised. The denominator is ALL symptomatic cases, "
-                "detected or not, so it is much lower than the share of CONFIRMED cases who are "
-                "admitted. Identified only jointly with p_notify."
+                "Share of untraced symptomatic cases who are ever admitted. The denominator is "
+                "all symptomatic cases, detected or not, so it is lower than the share of "
+                "confirmed cases who are admitted."
             ),
             value_type=ValueType.PERCENTAGE, default=26.0, default_min=22.0, default_max=29.0,
             min_value=0.0, max_value=100.0, unit="%",
         )
         schema.add_parameter(
-            name="delta_target", label="Case-Fatality Ratio, isolated arm (δ)",
+            name="delta_target", label="Case-Fatality Ratio, admitted arm (δ)",
             description=(
-                "Case-fatality ratio of cases who reach isolation, among all of them, detected or "
-                "not. With cfr_ratio_comm at 100% it is also the ratio for cases never isolated, and "
-                "so for the chain as a whole - Legrand's single-CFR assumption; delta_1 and delta_2 "
-                "are derived so each arm realises its own ratio. It is NOT the crude confirmed-case "
-                "CFR, which the model reproduces as an output."
+                "Case-fatality ratio of a case admitted Dh days after onset (the Onset to "
+                "Admission parameter). Every other CFR is derived from it through cfr_or_day: "
+                "lower when admission comes sooner, higher for cases never admitted. Not a "
+                "situation report's CFR, which counts confirmed cases only; compare that with "
+                "ConfirmedDeaths / Confirmed."
             ),
             value_type=ValueType.PERCENTAGE, default=29.0, default_min=27.0, default_max=33.0,
             min_value=0.0, max_value=100.0, unit="%",
         )
         schema.add_parameter(
-            name="cfr_ratio_comm",
-            label="Community-vs-Isolation CFR Ratio (δ_c/δ_h, %)",
+            name="s_etc", label="Safe Burial of Deaths in Treatment Centres",
             description=(
-                "Case-fatality ratio of cases who are NEVER isolated, as a percentage of the isolated "
-                "arm's ratio (delta_target). 100% reproduces Legrand's single CFR. NOT a free "
-                "parameter: theta is inverted from the community share of confirmed deaths with delta "
-                "cancelling, so a ratio above 100% scales theta/(1 - theta) with it and the three "
-                "betas have to be re-inverted. Change it only as a sensitivity scenario, with the "
-                "rest refitted."
-            ),
-            value_type=ValueType.PERCENTAGE, default=100.0, default_min=100.0, default_max=150.0,
-            min_value=50.0, max_value=300.0, unit="%",
-        )
-        schema.add_parameter(
-            name="s_iso", label="Safe Burial of Deaths in Isolation",
-            description=(
-                "Share of deaths inside an isolation unit whose body is buried safely and so "
-                "contributes no funeral transmission; the rest go to F, where Legrand sends all of "
-                "them. At 100% this removes exactly theta of all deaths from the burial route. Set to "
-                "0 to reproduce Legrand."
+                "Share of deaths in treatment centres that are buried safely and cause no funeral "
+                "transmission; the rest get a traditional funeral (F). Deaths outside treatment centres "
+                "always go to F. Set to 0 to reproduce Legrand."
             ),
             value_type=ValueType.PERCENTAGE, default=100.0, default_min=80.0, default_max=100.0,
             min_value=0.0, max_value=100.0, unit="%",
@@ -587,130 +774,161 @@ class EbolaSeihfrTracingLaiModel(Model):
 
         # --- Contact tracing ------------------------------------------------
         schema.add_parameter(
-            name="gamma_h_t", label="Onset to Isolation, traced contacts (days)",
+            name="gamma_h_t", label="Onset to Admission, traced contacts (days)",
             description=(
-                "Mean onset-to-isolation route rate for followed-up contacts. Held at or below the "
-                "untraced delay, so if case finding shortens that below this value, this follows it "
-                "down. Values of 1.3-2.0 d describe pre-symptomatic isolation of contacts, which DRC "
-                "does not do - set them explicitly to explore that regime."
+                "Mean delay from symptom onset to admission for traced contacts. Held at or below "
+                "the untraced delay."
             ),
             value_type=ValueType.FLOAT, default=4.7, default_min=3.0, default_max=5.5,
             min_value=0.5, max_value=30.0, unit="days",
         )
         schema.add_parameter(
-            name="theta_t_target", label="Isolated Share, traced contacts",
+            name="theta_t_target", label="Admitted Share, traced contacts",
             description=(
-                "Share of traced cases who are isolated. Held at or above the untraced share. Raising "
-                "it buys little, because only about 7% of infections travel the traced chain, and "
-                "nothing at all after recalibration, since the listing completeness absorbs the "
-                "change."
+                "Share of traced cases who are ever admitted. Held at or above the untraced "
+                "share."
             ),
             value_type=ValueType.PERCENTAGE, default=80.0, default_min=60.0, default_max=100.0,
             min_value=0.0, max_value=100.0, unit="%",
         )
         schema.add_parameter(
-            name="kappa_t", label="Pre-isolation Infectiousness, traced contacts",
+            name="kappa_t", label="Pre-admission Infectiousness, traced contacts",
             description=(
-                "Community infectiousness of a traced case before isolation, PER DAY, relative to an "
-                "untraced case. At 100% tracing helps only by speeding isolation. Do not set it from "
-                "a TOTAL transmission ratio such as Uganda 2022's IRR of 0.16: that already contains "
-                "the shorter community exposure which gamma_h_t carries, so using it here double- "
-                "counts."
+                "Per-day infectiousness of a traced case before admission, relative to an "
+                "untraced case. At 100% tracing helps only by speeding admission."
             ),
             value_type=ValueType.PERCENTAGE, default=100.0, default_min=24.0, default_max=100.0,
             min_value=0.0, max_value=100.0, unit="%",
         )
         schema.add_parameter(
-            name="cfr_or_day", label="Survival Benefit of Earlier Isolation (odds ratio/day)",
+            name="cfr_or_day", label="Odds Ratio of Death per Day without Admission",
             description=(
-                "Odds ratio of death per additional day not hospitalised, used to derive the traced- "
-                "case CFR from its shorter delay: odds(delta_T) = odds(delta) x OR^(gamma_h_T - "
-                "gamma_h). Set to 1.0 to disable, making the traced and untraced CFRs equal."
+                "Odds ratio of death for each additional day a case goes without admission. It sets "
+                "every CFR relative to delta_target: lower for traced cases, who are admitted "
+                "sooner, and for any case once case finding shortens the delay; higher for cases "
+                "never admitted. 1.0 gives every case the same CFR (Legrand)."
             ),
-            value_type=ValueType.FLOAT, default=1.11, default_min=1.0, default_max=1.21,
+            value_type=ValueType.FLOAT, default=1.07, default_min=1.0, default_max=1.21,
             min_value=1.0, max_value=2.0, unit="odds ratio per day",
         )
         schema.add_parameter(
             name="listing_delay", label="Detection to Contact Listing (days)",
             description=(
-                "Delay from detecting a case to listing its contacts, treated as fixed. A contact can "
-                "only be traced if still incubating when listed."
+                "Delay from detecting a case to listing its contacts. The longer it is, the "
+                "more contacts are already ill when listed."
             ),
             value_type=ValueType.FLOAT, default=1.0, default_min=0.5, default_max=3.0,
             min_value=0.0, max_value=21.0, unit="days",
         )
+        # A death outside treatment centres is confirmed only if it is alerted AND then
+        # swabbed. The product is the notified share (see the p_notify property).
         schema.add_parameter(
-            name="p_notify", label="Community Deaths Notified, untraced",
+            name="p_alert", label="Community Deaths Alerted",
             description=(
-                "Share of untraced deaths outside a treatment centre that are alerted AND swabbed, so "
-                "that they count as confirmed deaths and their contacts can be listed. It is "
-                "P(alerted) x P(swabbed | alerted). Not identified by the published indicators: it "
-                "trades off against theta along a ridge, so it is set from the swab data and theta is "
-                "derived from it."
+                "Share of deaths outside treatment centres that are reported to the response. Applies to "
+                "untraced cases; the death of a traced contact is always reported, because the "
+                "contact is seen daily."
             ),
-            value_type=ValueType.PERCENTAGE, default=57.0, default_min=47.0, default_max=67.0,
+            value_type=ValueType.PERCENTAGE, default=85.2, default_min=70.0, default_max=100.0,
             min_value=0.0, max_value=100.0, unit="%",
         )
         schema.add_parameter(
-            name="p_notify_t", label="Community Deaths Notified, traced contacts",
+            name="p_swab", label="Alerted Deaths Swabbed",
             description=(
-                "The same share for a traced contact who dies outside a treatment centre. The "
-                "mechanism is notification, not burial practice: s_iso is deliberately shared between "
-                "the two chains."
+                "Share of reported deaths outside treatment centres that are swabbed, so that they count "
+                "as confirmed deaths and their contacts can be listed. Shared by all chains."
             ),
-            value_type=ValueType.PERCENTAGE, default=67.0, default_min=57.0, default_max=67.0,
+            value_type=ValueType.PERCENTAGE, default=66.9, default_min=62.0, default_max=72.0,
             min_value=0.0, max_value=100.0, unit="%",
         )
         schema.add_parameter(
             name="p_detect_rec", label="Community Survivors Detected",
             description=(
-                "Share of cases who are never isolated and survive who are nevertheless tested while "
-                "ill, so that they become confirmed cases and their contacts can be listed. Shared by "
-                "both chains. Such a survivor can never be recorded as discharged, so they can only "
-                "sit among the confirmed cases with no recorded outcome, which is what caps this "
-                "parameter."
+                "Share of cases who are never admitted and survive but are tested while ill, so "
+                "that they count as confirmed cases and their contacts can be listed. Shared by "
+                "all chains."
             ),
             value_type=ValueType.PERCENTAGE, default=5.0, default_min=3.0, default_max=12.0,
             min_value=0.0, max_value=100.0, unit="%",
         )
+
+        # --- Contact tracing and case finding --------------------------------
+        # WHEN these two run is set in the Interventions panel (an entry
+        # "contact_tracing" or "case_finding" with a start/end date or
+        # threshold; no entry = off). HOW MUCH they do is set here, so that each
+        # quantity carries its own name: the framework's generic intervention
+        # fields are labelled "Adherence" and "Transmission Reduction", which is
+        # not what listing completeness or follow-up are.
         schema.add_parameter(
-            name="ramp_days", label="Scale-up Period (days)",
+            name="tracing_completeness", label="Contact Listing Completeness (c)",
             description=(
-                "Days for contact tracing and case finding to reach full effect after their start "
-                "date (linear). Also numerically necessary: a hard step stalls the ODE solver at high "
-                "tracing coverage."
+                "Share of a detected case's contacts who are put on the contact list. Only "
+                "detected cases have their contacts listed."
             ),
-            value_type=ValueType.FLOAT, default=7.0, default_min=3.0, default_max=21.0,
-            min_value=1.0, max_value=60.0, unit="days",
+            value_type=ValueType.PERCENTAGE, default=24.1, default_min=16.0, default_max=32.0,
+            min_value=0.0, max_value=100.0, unit="%",
         )
-        for _iid, _label, _what in (
-            ("community", "Community", "community transmission control"),
-            ("hospital", "Isolation-Unit", "isolation infection control"),
-            ("funeral", "Safe-Burial", "safe and dignified burial"),
+        schema.add_parameter(
+            name="tracing_follow_up", label="Contact Follow-up Rate (f)",
+            description=(
+                "Share of listed contacts the team actually visits: followed up until symptom "
+                "onset if still incubating, found if already ill."
+            ),
+            value_type=ValueType.PERCENTAGE, default=86.0, default_min=78.0, default_max=93.0,
+            min_value=0.0, max_value=100.0, unit="%",
+        )
+        schema.add_parameter(
+            name="case_finding_theta", label="Admitted Share with Case Finding (θ′)",
+            description=(
+                "Share of all symptomatic cases ever admitted once active case finding is at full "
+                "scale; replaces the Admitted Share (theta). 0 leaves the admitted share unchanged."
+            ),
+            value_type=ValueType.PERCENTAGE, default=80.0, default_min=0.0, default_max=90.0,
+            min_value=0.0, max_value=100.0, unit="%",
+        )
+        schema.add_parameter(
+            name="case_finding_delay_cut", label="Onset-to-Admission Delay Reduction",
+            description=(
+                "Proportional reduction in the onset-to-admission delay from active case finding. "
+                "0 means no reduction."
+            ),
+            value_type=ValueType.PERCENTAGE, default=25.0, default_min=0.0, default_max=50.0,
+            min_value=0.0, max_value=90.0, unit="%",
+        )
+        # --- Scale-up periods: one per measure ------------------------------
+        # (id, label, what, default, range low, range high, minimum, maximum)
+        for _iid, _label, _what, _dflt, _lo, _hi, _min, _max in (
+            ("tracing", "Contact Tracing", "contact tracing", 7.0, 3.0, 21.0, 1.0, 60.0),
+            ("case_finding", "Case Finding", "active case finding", 7.0, 3.0, 21.0, 1.0, 60.0),
+            ("community", "Community", "community transmission control",
+             95.0, 70.0, 120.0, 0.0, 180.0),
+            ("hospital", "Treatment-Centre", "treatment-centre infection control",
+             95.0, 70.0, 120.0, 0.0, 180.0),
+            ("funeral", "Safe-Burial", "safe and dignified burial",
+             95.0, 70.0, 120.0, 0.0, 180.0),
         ):
             schema.add_parameter(
                 name=f"{_iid}_ramp_days",
                 label=f"{_label} Scale-up Period (days)",
                 description=(
-                    f"Days for {_what} to reach its full effect after its start date "
-                    "(linear). A response is declared in a day but built over weeks, so "
-                    "these ramp rather than stepping. Set to 0 for Legrand's step: full "
-                    "effect from the start date."
+                    f"Days for {_what} to reach its full effect after it starts (linear)."
+                    + (" 0 gives Legrand's step: full effect at once." if _min == 0.0 else "")
                 ),
-                value_type=ValueType.FLOAT, default=95.0, default_min=70.0,
-                default_max=120.0, min_value=0.0, max_value=180.0, unit="days",
+                value_type=ValueType.FLOAT, default=_dflt, default_min=_lo,
+                default_max=_hi, min_value=_min, max_value=_max, unit="days",
             )
 
         # --- Interventions ---------------------------------------------------
-        # All five use the framework's two generic fields. For the three
-        # transmission interventions they keep their generic meaning, coverage x
-        # effectiveness; for tracing and case finding they are repurposed, so
-        # each is relabelled below and its meaning given in the description.
-        # Evidence for every default is in model.md and evidence.md, not here.
+        # The three transmission interventions are a scheduled multiplier on a
+        # transmission coefficient, entered as coverage x effectiveness in the
+        # framework's two generic fields. Contact tracing and case finding are
+        # entered here only for their timing; their size is set by the
+        # parameters above. Evidence for every default is in model.md and
+        # evidence.md, not here.
         schema.add_intervention(
             id="community_intervention", label="Community Transmission Control",
             description=(
-                "Everything that reduces contact with cases before they are isolated: "
+                "Everything that reduces contact with cases before they are admitted: "
                 "community engagement, risk communication, household precautions, earlier "
                 "care-seeking, and infection control in general health facilities before "
                 "diagnosis.\n\n"
@@ -719,15 +937,15 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "measures reach; EFFECTIVENESS is the share of their community "
                 "transmission prevented. Only the product matters."
             ),
-            target_rates=[], adherence=100.0, transmission_reduction=58.3,
+            target_rates=[], adherence=100.0, transmission_reduction=58.4,
         )
         schema.add_intervention(
-            id="hospital_intervention", label="Isolation-Unit Infection Control",
+            id="hospital_intervention", label="Treatment-Centre Infection Control",
             description=(
                 "Barrier nursing, PPE, patient cohorting and waste management inside "
-                "isolation units.\n\n"
+                "treatment centres.\n\n"
                 "Multiplies betaH by (1 - coverage x effectiveness), ramped in over the "
-                "Isolation-Unit Scale-up Period. COVERAGE is the share of isolation units "
+                "Treatment-Centre Scale-up Period. COVERAGE is the share of treatment centres "
                 "applying the measures; EFFECTIVENESS is the share of in-unit "
                 "transmission they prevent. Only the product matters. The effect is "
                 "proportional to betaH, so at betaH = 0 it does nothing."
@@ -738,7 +956,7 @@ class EbolaSeihfrTracingLaiModel(Model):
             id="funeral_intervention", label="Safe and Dignified Burials",
             description=(
                 "Safe and dignified burial of people who died in the community. Deaths "
-                "inside isolation are handled by the separate parameter s_iso, not here.\n\n"
+                "inside treatment centres are handled by the separate parameter s_etc, not here.\n\n"
                 "Multiplies betaF by (1 - completion x effectiveness), ramped in over the "
                 "Safe-Burial Scale-up Period. COMPLETION is the share of community deaths "
                 "that receive a safe burial; EFFECTIVENESS is the share of that body's "
@@ -748,54 +966,44 @@ class EbolaSeihfrTracingLaiModel(Model):
             target_rates=[], adherence=70.0, transmission_reduction=80.0,
         )
         schema.add_intervention(
-            id="contact_tracing", label="Contact Tracing and Follow-up",
+            id="contact_tracing", label="Contact Tracing",
             description=(
-                "Listing the contacts of a case that has already been DETECTED, and "
-                "visiting them daily so that they are isolated quickly once symptoms "
-                "start. It moves a share of new infections into the traced chain; it "
-                "reduces no one's transmission directly.\n\n"
-                "LISTING COMPLETENESS is the share of a detected case's contacts who are "
-                "put on the list. FOLLOW-UP RATE is the share of listed contacts actually "
-                "visited until onset, applied once at listing rather than as a daily "
-                "hazard.\n\n"
-                "Both are bounded by case detection, which this intervention does not "
-                "change: a contact can be listed only if the source was detected and only "
-                "if the contact is still incubating when that happens. Case Finding and "
-                "Isolation is the lever that moves that bound."
+                "Listing the contacts of detected cases and visiting them daily. Set here only "
+                "WHEN it runs: a start date, or a start threshold (share of the population "
+                "infectious), and optionally an end. The Adherence and Transmission Reduction "
+                "fields, if shown, have NO effect. HOW MUCH tracing does is set in the disease "
+                "parameters: Contact Listing Completeness (c), Contact Follow-up Rate (f), "
+                "Detection to Contact Listing, and the traced-contact parameters (Onset to "
+                "Admission, Admitted Share and Pre-admission Infectiousness, traced contacts). It "
+                "scales up over the Contact Tracing Scale-up Period. Remove this entry to run "
+                "without contact tracing."
             ),
-            target_rates=[], adherence=86.0, transmission_reduction=36.3,
+            target_rates=[],
         )
         schema.add_intervention(
-            id="case_finding", label="Case Finding and Isolation",
+            id="case_finding", label="Active Case Finding",
             description=(
-                "Active search for cases that contact tracing cannot reach: alert "
-                "investigation, community screening, more beds and transport. It does not "
-                "require the case's source to have been detected.\n\n"
-                "ISOLATED SHARE AFTER INTERVENTION replaces theta once scaled up - the "
-                "share of all symptomatic cases ever isolated. A value below theta models "
-                "a deterioration. DELAY REDUCTION is the proportional cut in the "
-                "onset-to-isolation route time. Both are ramped in over the Scale-up "
-                "Period and both propagate to the traced chain, which is held to be at "
-                "least as good as the untraced one."
+                "Active search for cases in the community. Set here only WHEN it runs: a "
+                "start date, or a start threshold (share of the population infectious), and "
+                "optionally an end. The Adherence and Transmission Reduction fields, if shown, "
+                "have NO effect. HOW MUCH case finding does is set in the disease parameters: "
+                "Admitted Share with Case Finding (θ′) replaces the admitted share of untraced "
+                "cases, and Onset-to-Admission Delay Reduction shortens their delay, both "
+                "scaled up over the Case Finding Scale-up Period. Without this entry there is "
+                "no case finding."
             ),
-            target_rates=[], adherence=25.0, transmission_reduction=80.0,
+            target_rates=[],
         )
-
-        # All five are date-activated, so the model does not declare the generic
-        # prevalence thresholds (see _UNUSED_INTERVENTION_FIELDS). They look like a
-        # second way to switch an intervention on, and a user who sets one instead
-        # of a start date gets an intervention that never fires - silently, because
-        # nothing reads the field. Undeclaring them is the correct statement of
-        # what this model supports; it does NOT remove them from the current
-        # results UI, which renders a fixed form. add_intervention() offers no way
-        # to declare a subset, so this reaches for the builder's private list and
-        # is a no-op if that name ever changes.
+        # All four generic activation fields work: a start/end date, or a
+        # start/end prevalence threshold, read by _ramp() below. The two
+        # effect-size fields keep their real names (see _FIELD_LABELS), and
+        # the two timing-only interventions drop them altogether.
+        # add_intervention() offers no way to relabel or drop a field, so this
+        # reaches for the builder's private list and is a no-op if that name
+        # ever changes.
         for _intv in getattr(schema, "_interventions", ()):
-            _intv.parameters = [
-                _p for _p in _intv.parameters
-                if _p.name not in _UNUSED_INTERVENTION_FIELDS
-            ]
-            # and give the two generic fields their real names (see _FIELD_LABELS)
+            if _intv.id in _TIMING_ONLY_INTERVENTIONS:
+                _intv.parameters = [_p for _p in _intv.parameters if _p.name in _TIMING_FIELDS]
             for _p in _intv.parameters:
                 _label = _FIELD_LABELS.get(_intv.id, {}).get(_p.name)
                 if _label:
@@ -821,7 +1029,7 @@ class EbolaSeihfrTracingLaiModel(Model):
         Returns:
             numpy.ndarray: Zones-by-compartments starting population, with the
             seeded cases in ``I`` and the remainder in ``S``. All other
-            compartments, the traced chain included, start empty.
+            compartments, the tracing chains included, start empty.
         """
         col = {c: i for i, c in enumerate(compartment_list)}
         pop = np.zeros((len(admin_zones), len(compartment_list)))
@@ -861,67 +1069,184 @@ class EbolaSeihfrTracingLaiModel(Model):
         Returns:
             jnp.ndarray: The starting population matrix, zones by compartments,
             as built by ``get_initial_population``. Index cases are untraced by
-            definition, so the traced chain starts empty.
+            definition, so the tracing chains start empty.
         """
         return jnp.asarray(np.array(self.population_matrix, dtype=float))
+
+    # ------------------------------------------------------------------
+    # Notified share of deaths outside treatment centres (derived, not entered)
+    # ------------------------------------------------------------------
+
+    @property
+    def p_notify(self):
+        """Untraced deaths outside treatment centres that are notified, %: alerted AND swabbed."""
+        return self.p_alert * self.p_swab / 100.0
+
+    @property
+    def p_notify_t(self):
+        """The same for traced contacts, whose death is always alerted: swabbed (%)."""
+        return self.p_swab
 
     # ------------------------------------------------------------------
     # Interventions with custom (ramped) effects
     # ------------------------------------------------------------------
 
-    def _ramp(self, intervention_id, t, ramp_days=None):
-        """(ramp in [0, 1], runtime intervention or None) for a date-activated intervention.
-
-        Linear from 0 at the start date to 1 after ``ramp_days`` (or the length
-        passed in); back to 0 over the same period after an end date. A ramp
-        rather than a step: a hard step in the infection split stalls JAX odeint
-        at high coverage, and the community response was built over weeks.
-
-        Args:
-            intervention_id (str): Id of the declared intervention.
-            t (float): Time in days since the simulation start date.
-            ramp_days (float): Scale-up length to use instead of ``ramp_days``.
-
-        Returns:
-            tuple: ``(ramp, intervention)`` with the ramp in [0, 1], or
-            ``(0.0, None)`` when the intervention is not active.
-        """
-        intv = next(
+    def _intervention(self, intervention_id):
+        """The runtime intervention with this id if it is configured, else None."""
+        return next(
             (i for i in self.interventions
              if i.id == intervention_id and i.id in self.intervention_dict),
             None,
         )
-        if intv is None or intv.start_date_ordinal is None:
-            return 0.0, None
-        day = self.start_date_ordinal + t
-        days = self.ramp_days if ramp_days is None else ramp_days
-        # days = 0 means a step, as in Legrand: full effect from the start date.
+
+    def _threshold_active(self, intv, prop_inf, elapsed):
+        """1.0 while a threshold-activated intervention is switched on, else 0.0.
+
+        Follows the framework's rule
+        (``RuntimeIntervention.compute_threshold_status``): on at or above the
+        start threshold, then on until prevalence falls to or below the end
+        threshold; with no end threshold it never switches off. The framework
+        remembers "already on" in a boolean; here the scale-up clock does, since
+        it is above zero exactly while the intervention has been running.
+
+        Args:
+            intv (RuntimeIntervention): The configured intervention.
+            prop_inf: Share of the population currently infective.
+            elapsed: The intervention's scale-up clock, 0 to 1.
+
+        Returns:
+            1.0 or 0.0 (traced), over the zone axis of ``elapsed``.
+        """
+        if intv.start_threshold is None:
+            # Neither a date nor a start threshold. build_intervention_dict fills
+            # in the simulation start date when all four fields are blank, so
+            # this is only reached for an end-only configuration, which can never
+            # switch on - the same outcome as in the framework.
+            return jnp.zeros_like(elapsed)
+        started = prop_inf >= intv.start_threshold
+        running = elapsed > _CLOCK_ON
+        if intv.end_threshold is None:
+            still_on = running
+        else:
+            still_on = jnp.logical_and(running, prop_inf > intv.end_threshold)
+        return jnp.where(jnp.logical_or(started, still_on), 1.0, 0.0)
+
+    def _elapsed_deriv(self, active, elapsed, days):
+        """d(scale-up clock)/dt, the clock being the share of the scale-up done.
+
+        While the intervention is on, the clock rises from 0 to 1 over the
+        scale-up period. Once it is off the clock empties within _STOP_DAYS, so
+        that switching on again needs the start threshold and starts from zero.
+        """
+        rising = jnp.where(elapsed < 1.0, 1.0 / jnp.maximum(days, _CLOCK_MIN_DAYS), 0.0)
+        emptying = jnp.where(elapsed > 0.0, -1.0 / _STOP_DAYS, 0.0)
+        return jnp.where(active > 0.5, rising, emptying)
+
+    def _ramp(self, intv, t, prop_inf, elapsed, ramp_days):
+        """Strength in [0, 1] of one intervention.
+
+        Switching on is gradual: linear from 0 to 1 over ``ramp_days``, because a
+        response is declared in a day but built over weeks (0 gives Legrand's
+        step). Stopping is quick: the strength is back at 0 within _STOP_DAYS
+        (six hours) of the end date, or of prevalence falling to the end
+        threshold, whatever the scale-up period.
+
+        Activation follows the framework's precedence: a start date wins if one
+        is set, otherwise a prevalence threshold.
+
+        * **Dated.** The start day is known before the run, so the strength is
+          read off the calendar and the scale-up clock is left at zero.
+        * **Threshold.** The switch-on day is not known in advance, so a clock
+          holds the share of the scale-up completed and the strength is read
+          from it. Once the intervention has stopped, switching on again needs
+          the start threshold and starts from zero.
+
+        Args:
+            intv (RuntimeIntervention): The configured intervention.
+            t (float): Time in days since the simulation start date.
+            prop_inf: Share of the population currently infective.
+            elapsed: The intervention's scale-up clock, 0 to 1.
+            ramp_days (float): This intervention's scale-up period, in days.
+
+        Returns:
+            tuple: ``(ramp, active)`` with the strength in [0, 1], and ``active``
+            either the 0/1 indicator that advances the clock or ``None`` when
+            the clock is not in use (the dated branch).
+        """
+        days = ramp_days
         safe = jnp.maximum(days, 1e-9)
-        ramp = jnp.where(
-            days > 0,
-            jnp.clip((day - intv.start_date_ordinal) / safe, 0.0, 1.0),
-            jnp.where(day >= intv.start_date_ordinal, 1.0, 0.0),
-        )
-        if intv.end_date_ordinal is not None:
-            ramp = ramp * jnp.where(
+        if intv.start_date_ordinal is not None:
+            day = self.start_date_ordinal + t
+            ramp = jnp.where(
                 days > 0,
-                jnp.clip((intv.end_date_ordinal + days - day) / safe, 0.0, 1.0),
-                jnp.where(day <= intv.end_date_ordinal, 1.0, 0.0),
+                jnp.clip((day - intv.start_date_ordinal) / safe, 0.0, 1.0),
+                jnp.where(day >= intv.start_date_ordinal, 1.0, 0.0),
             )
-        return ramp, intv
+            if intv.end_date_ordinal is not None:      # off _STOP_DAYS after the end date
+                ramp = ramp * jnp.clip(
+                    (intv.end_date_ordinal + _STOP_DAYS - day) / _STOP_DAYS, 0.0, 1.0)
+            return ramp, None
+        active = self._threshold_active(intv, prop_inf, elapsed)
+        # The clock is the share of the scale-up done, so it is the strength,
+        # on the way up and while it empties. A scale-up shorter than
+        # _CLOCK_MIN_DAYS (0 is a step) fills the clock more slowly than it
+        # scales up, hence the rescaling; a step is at full strength while on.
+        done = jnp.clip(elapsed * jnp.maximum(days, _CLOCK_MIN_DAYS) / safe, 0.0, 1.0)
+        step = jnp.where(active > 0.5, 1.0, jnp.clip(elapsed, 0.0, 1.0))
+        return jnp.where(days > 0, done, step), active
 
-    def _tracing_and_case_finding(self, t):
-        """Listing completeness c(t), follow-up f, untraced θ(t) and delay(t)."""
-        ramp_ct, ct = self._ramp("contact_tracing", t)
-        completeness = ramp_ct * ct.transmission_reduction if ct is not None else 0.0
-        follow_up = ct.adherence if ct is not None else 0.0
+    def _scheduled(self, intervention_id, t, prop_inf, st, ramp_days, clocks):
+        """Strength in [0, 1] of one intervention, and its clock derivative.
 
+        Absent from the scenario (or the no-intervention control run, which
+        empties ``intervention_dict``) means strength 0 and a still clock.
+
+        Args:
+            intervention_id (str): Key in ``intervention_dict``.
+            t (float): Time in days since the simulation start date.
+            prop_inf: Share of the population currently infective.
+            st (dict): Current compartment values by name.
+            ramp_days (float): This measure's scale-up period, in days.
+            clocks (dict): Receives this intervention's clock derivative.
+
+        Returns:
+            The strength, in [0, 1], or None when the intervention is absent.
+        """
+        cid = _ELAPSED_COMPARTMENT[intervention_id]
+        iv = self._intervention(intervention_id)
+        if iv is None:
+            clocks[cid] = jnp.zeros_like(st[cid])
+            return None
+        ramp, on = self._ramp(iv, t, prop_inf, st[cid], ramp_days)
+        # on is None on the dated branch: the clock is not in use, so it is held
+        # at zero and adds nothing for the solver to integrate.
+        clocks[cid] = (jnp.zeros_like(st[cid]) if on is None
+                       else self._elapsed_deriv(on, st[cid], ramp_days))
+        return ramp
+
+    def _tracing_and_case_finding(self, t, prop_inf, st, clocks):
+        """Listing completeness c(t), follow-up f, untraced θ(t) and delay(t).
+
+        Each measure runs while its entry is in the Interventions panel, on the
+        dates or thresholds given there, scaled up over its own period; its size
+        comes from the disease parameters. With no entry (including the
+        framework's no-intervention control run, which empties
+        ``intervention_dict``) it is off.
+        """
         theta = self.theta_target / 100.0
         delay = self.gamma_h
-        ramp_cf, cf = self._ramp("case_finding", t)
-        if cf is not None:
-            theta = theta + ramp_cf * (cf.transmission_reduction - theta)
-            delay = delay * (1.0 - ramp_cf * cf.adherence)
+        follow_up = self.tracing_follow_up / 100.0
+
+        ramp_ct = self._scheduled("contact_tracing", t, prop_inf, st,
+                                  self.tracing_ramp_days, clocks)
+        completeness = 0.0 if ramp_ct is None else ramp_ct * self.tracing_completeness / 100.0
+
+        ramp_cf = self._scheduled("case_finding", t, prop_inf, st,
+                                  self.case_finding_ramp_days, clocks)
+        if ramp_cf is not None:
+            if self.case_finding_theta > 0.0:      # 0 = admitted share left alone
+                theta = theta + ramp_cf * (self.case_finding_theta / 100.0 - theta)
+            delay = delay * (1.0 - ramp_cf * self.case_finding_delay_cut / 100.0)
         return completeness, follow_up, theta, jnp.maximum(delay, _MIN_DELAY_DAYS)
 
     # ------------------------------------------------------------------
@@ -929,7 +1254,7 @@ class EbolaSeihfrTracingLaiModel(Model):
     # ------------------------------------------------------------------
 
     def equation(self, y, t, p):
-        """Derivatives for Legrand's SEIHFR with a parallel traced chain.
+        """Derivatives for Legrand's SEIHFR with the two tracing chains.
 
         Args:
             y (jnp.ndarray): Current compartment values, ordered by
@@ -954,6 +1279,7 @@ class EbolaSeihfrTracingLaiModel(Model):
 
         S, E, I, H, F = st["S"], st["E"], st["I"], st["H"], st["F"]
         E_T, I_T, H_T = st["E_T"], st["I_T"], st["H_T"]
+        E_L, I_L = st["E_L"], st["I_L"]
 
         # N is the fixed population incl. the dead, as in Legrand. The cumulative
         # output series are running totals, not people: they carry no _total
@@ -962,85 +1288,138 @@ class EbolaSeihfrTracingLaiModel(Model):
         N = sum(st[c] for c in self.compartment_list
                 if not c.endswith("_total") and c not in self.CUMULATIVE_OUTPUTS)
         H_all = H + H_T
-        prop_inf = (I + I_T + H_all + F).sum() / (N.sum() + 1e-10)
+        # Prevalence for threshold activation: everyone who can transmit, as the
+        # framework defines it. That includes bodies awaiting burial (F), about
+        # 4% of the total.
+        prop_inf = (I + I_T + I_L + H_all + F).sum() / (N.sum() + 1e-10)
 
-        rates = {"betaI": self.betaI, "betaH": self.betaH, "betaF": self.betaF}
-        rates, self.travel_matrix = self._apply_interventions(t, rates, prop_inf)
-        bI, bH, bF = rates["betaI"], rates["betaH"], rates["betaF"]
+        bI, bH, bF = self.betaI, self.betaH, self.betaF
         # The three transmission interventions are applied here rather than by the
-        # framework, because they ramp: a response is declared in a day but built
-        # over weeks. Their adherence is pinned at 100% (see __init__), so each
-        # effect is the single Legrand effect size scaled by its ramp.
+        # framework's _apply_interventions(), because they scale up gradually: a
+        # response is declared in a day but built over weeks. Each one's
+        # scale-up clock is advanced here too, which is what lets a prevalence
+        # threshold activate it (see _ramp). The model has no travel between
+        # zones, so there is no travel matrix to adjust either.
+        _clock_derivs = {}
         for _iid, _key, _days in (
             ("community_intervention", "betaI", self.community_ramp_days),
             ("hospital_intervention", "betaH", self.hospital_ramp_days),
             ("funeral_intervention", "betaF", self.funeral_ramp_days),
         ):
-            _r, _iv = self._ramp(_iid, t, _days)
-            if _iv is not None:
-                # coverage x effectiveness, as in the framework's own
-                # rate x (1 - adherence x reduction). The product is the share
-                # of that route's transmission prevented.
-                _f = 1.0 - _r * _iv.adherence * _iv.transmission_reduction
-                if _key == "betaI":
-                    bI = bI * _f
-                elif _key == "betaH":
-                    bH = bH * _f
-                else:
-                    bF = bF * _f
+            _r = self._scheduled(_iid, t, prop_inf, st, _days, _clock_derivs)
+            if _r is None:
+                continue
+            _iv = self._intervention(_iid)
+            # coverage x effectiveness, as in the framework's own
+            # rate x (1 - adherence x reduction). The product is the share
+            # of that route's transmission prevented.
+            _f = 1.0 - _r * _iv.adherence * _iv.transmission_reduction
+            if _key == "betaI":
+                bI = bI * _f
+            elif _key == "betaH":
+                bH = bH * _f
+            else:
+                bF = bF * _f
 
         pct = lambda v: self._to_rate(v, ValueType.PERCENTAGE)  # noqa: E731
-        kappa, s_iso = pct(self.kappa_t), pct(self.s_iso)
+        kappa, s_etc = pct(self.kappa_t), pct(self.s_etc)
         p_n, p_n_t, p_r = pct(self.p_notify), pct(self.p_notify_t), pct(self.p_detect_rec)
         delta, Di, Dd = pct(self.delta_target), self.gamma_i, self.gamma_d
 
-        c, f, theta, Dh = self._tracing_and_case_finding(t)
-        # Traced contacts are isolated at least as often and as fast as untraced
+        c, f, theta, Dh = self._tracing_and_case_finding(t, prop_inf, st, _clock_derivs)
+        # Traced contacts are admitted at least as often and as fast as untraced
         # cases, also once case finding improves the untraced chain.
         theta_t = jnp.maximum(pct(self.theta_t_target), theta)
         Dh_t = jnp.minimum(jnp.maximum(self.gamma_h_t, _MIN_DELAY_DAYS), Dh)
-        delta_t = _traced_cfr(delta, self.cfr_or_day, Dh_t, Dh)
-        # delta_target is the ISOLATED arm's CFR; cfr_ratio_comm scales it for
-        # cases who are never isolated. 100% = Legrand's single CFR (default).
-        cfr_ratio = pct(self.cfr_ratio_comm)
-        delta_c = jnp.clip(delta * cfr_ratio, 1e-6, 1.0 - 1e-6)
-        delta_t_c = jnp.clip(delta_t * cfr_ratio, 1e-6, 1.0 - 1e-6)
+        # One rule sets every CFR (see _cfr_at_delay). delta_target is the CFR of
+        # a case admitted at Dh = gamma_h days; the odds of death rise by
+        # cfr_or_day for each day a case waits beyond that, and fall for each
+        # day less.
+        Dh_ref = jnp.maximum(self.gamma_h, _MIN_DELAY_DAYS)
+        cfr = lambda days: _cfr_at_delay(delta, self.cfr_or_day, days, Dh_ref)  # noqa: E731
+        delta_u = cfr(Dh)      # untraced, admitted: = delta until case finding shortens Dh
+        delta_t = cfr(Dh_t)    # traced, admitted sooner
+        delta_c = cfr(jnp.maximum(Dd, Dh_ref))   # never admitted, either chain
 
-        ru = _routing(theta, Dh, Di, Dd, delta, delta_c)
-        rt = _routing(theta_t, Dh_t, Di, Dd, delta_t, delta_t_c)
+        ru = _routing(theta, Dh, Di, Dd, delta_u, delta_c, s_etc=s_etc)
+        rt = _routing(theta_t, Dh_t, Di, Dd, delta_t, delta_c, s_etc=s_etc)
 
         # Framework edges: E -> I (alpha) and F -> D (gamma_f).
         derivs = self._compute_equations(st, params)
 
         # --- Infection and tracing -----------------------------------------
-        lam = (bI * (I + kappa * I_T) + bH * H_all + bF * F) / (N + 1e-10)
+        # I_L are listed-late contacts not yet found: they transmit like any
+        # untraced case.
+        lam = (bI * (I + I_L + kappa * I_T) + bH * H_all + bF * F) / (N + 1e-10)
         infections = S * lam
 
-        # Under competing exponential exits the time a source leaves I is
-        # independent of which exit it takes, so "ever detected?" and "how long
-        # until detected?" factorise:
-        #   q_I   = p_IH + p_notify*p_IF + p_detect_rec*p_IR
-        #   tau_I = q_I * exp(-alpha*L) / (1 + alpha * mean time in I)   [alpha = rate]
-        # Sources already known when they infect (isolated cases, notified
-        # bodies) contribute tau0 = exp(-alpha*L).
-        tau0 = jnp.exp(-alpha_rate * self.listing_delay)
+        # A contact is listed once the source case is detected, and a source is
+        # detected when it leaves the community: admitted, a notified death, or
+        # a survivor tested while ill. q is the chance a source is ever detected.
         q_u = ru["p_IH"] + p_n * ru["p_IF"] + p_r * ru["p_IR"]
         q_t = rt["p_IH"] + p_n_t * rt["p_IF"] + p_r * rt["p_IR"]
-        tau_u = q_u * tau0 * ru["out_I"] / (ru["out_I"] + alpha_rate)
-        tau_t = q_t * tau0 * rt["out_I"] / (rt["out_I"] + alpha_rate)
-        # F holds bodies from both chains and cannot distinguish them; the
-        # untraced notification share is used, which dominates it.
-        traceable = (bI * (tau_u * I + kappa * tau_t * I_T)
-                     + bH * tau0 * H_all
-                     + bF * tau0 * p_n * F)
-        listed = S * c * traceable / (N + 1e-10)
-        traced = f * listed
-        self._apply_flow(derivs, "S", "E_T", traced)
-        self._apply_flow(derivs, "S", "E", infections - traced)
+        # tau is the chance the contact is listed IN TIME, i.e. while still
+        # incubating. Under competing exponential exits the time a source
+        # leaves I does not depend on which exit it takes, so
+        #   tau = q * exp(-alpha*L) * out_I / (out_I + alpha)      [alpha = rate]
+        # Sources already known when they infect (admitted cases, notified
+        # bodies) need only the listing delay: tau0 = exp(-alpha*L).
+        tau0 = jnp.exp(-alpha_rate * self.listing_delay)
+        o_u, o_t = ru["out_I"], rt["out_I"]
+        tau_u = q_u * tau0 * o_u / (o_u + alpha_rate)
+        tau_t = q_t * tau0 * o_t / (o_t + alpha_rate)
+        # A listed-late source (I_L) leaves by an ordinary exit or by being
+        # found (rate rho), after which it is a traced case in I_T. rho is the
+        # finding rate of a contact of an untraced source, the rate of I_L.
+        L = self.listing_delay
+        rho = _found_ill_rate(o_u, alpha_rate, L)
+        o_l = o_u + rho
+        s_l = o_l / (o_l + alpha_rate)
+        s_t = o_t / (o_t + alpha_rate)
+        # Two ways a listed-late source is detected: at its own exit (a), or,
+        # once found, when it leaves I_T as a traced case (b).
+        q_la, q_lb = o_u / o_l * q_u, rho / o_l * q_t
+        tau_l = tau0 * s_l * (q_la + q_lb * s_t)
+        late_la = q_la * (1.0 - tau0 * s_l)
+        late_lb = q_lb * (1.0 - tau0 * s_l * s_t)
 
-        # --- Onset (E -> I is a framework edge; the traced chain by hand) ----
+        # Per-day rates of new infections whose source is, or will be, detected:
+        # in time (contact still incubating when listed) and late (already ill).
+        # F holds bodies from all chains and cannot distinguish them; the
+        # untraced notification share is used, which dominates it.
+        in_time = (bI * (tau_u * I + tau_l * I_L + kappa * tau_t * I_T)
+                   + bH * tau0 * H_all
+                   + bF * tau0 * p_n * F)
+        late_known = bH * (1.0 - tau0) * H_all + bF * (1.0 - tau0) * p_n * F
+        too_late = (bI * ((q_u - tau_u) * I + (late_la + late_lb) * I_L
+                          + kappa * (q_t - tau_t) * I_T)
+                    + late_known)
+        # A late contact is found sooner when its source is detected sooner than
+        # an untraced case: a traced source, a listed-late source, or one already
+        # known (admitted, notified body). The share x of those contacts enters
+        # the traced chain directly; see _found_at_onset_share.
+        x = lambda wait: _found_at_onset_share(wait, rho, o_u)  # noqa: E731
+        x_t = x(_found_ill_wait(o_t, alpha_rate, L))
+        x_la = x(_found_ill_wait(o_l, alpha_rate, L))
+        x_lb = x(_found_ill_wait(o_l, alpha_rate, L, then_out_I=o_t))
+        x_k = x(_late_onset_wait(alpha_rate, L))
+        at_onset = (bI * ((x_la * late_la + x_lb * late_lb) * I_L
+                          + kappa * x_t * (q_t - tau_t) * I_T)
+                    + x_k * late_known)
+        listed = S * c * in_time / (N + 1e-10)      # listed while incubating
+        in_time_traced = f * listed                 # ... and followed up
+        found_at_onset = S * c * f * at_onset / (N + 1e-10)   # listed late, counted as found at onset
+        traced = in_time_traced + found_at_onset    # everyone entering the traced chain
+        late = S * c * f * (too_late - at_onset) / (N + 1e-10)   # listed late, wait in I_L
+        self._apply_flow(derivs, "S", "E_T", traced)
+        self._apply_flow(derivs, "S", "E_L", late)
+        self._apply_flow(derivs, "S", "E", infections - traced - late)
+
+        # --- Onset (E -> I is a framework edge; the tracing chains by hand) --
         onset_t = alpha_rate * E_T
+        onset_l = alpha_rate * E_L
         self._apply_flow(derivs, "E_T", "I_T", onset_t)
+        self._apply_flow(derivs, "E_L", "I_L", onset_l)
 
         # --- Legrand's competing exits --------------------------------------
         def course(r, I_k, H_k, Ix, Hx):
@@ -1048,31 +1427,59 @@ class EbolaSeihfrTracingLaiModel(Model):
             self._apply_flow(derivs, I_k, H_k, to_H)
             self._apply_flow(derivs, I_k, "F", to_F)
             self._apply_flow(derivs, I_k, "R", to_R)
-            h_F, h_R = r["h_to_F"] * Hx, r["h_to_R"] * Hx
-            self._apply_flow(derivs, H_k, "D", s_iso * h_F)
-            self._apply_flow(derivs, H_k, "F", (1.0 - s_iso) * h_F)
+            h_D, h_F, h_R = r["h_to_D"] * Hx, r["h_to_F"] * Hx, r["h_to_R"] * Hx
+            self._apply_flow(derivs, H_k, "D", h_D)   # safe burial
+            self._apply_flow(derivs, H_k, "F", h_F)   # traditional funeral
             self._apply_flow(derivs, H_k, "R", h_R)
-            return to_H, to_F, to_R, h_F, h_R
+            # [3] = all deaths in H, [5] = the safely buried share of them
+            return to_H, to_F, to_R, h_D + h_F, h_R, h_D
 
         u = course(ru, "I", "H", I, H)
         tr = course(rt, "I_T", "H_T", I_T, H_T)
+        # A listed-late contact is an untraced case until found: the same three
+        # exits from I (admission is into the untraced H, whose own exits are
+        # already counted above), plus being found, which makes them a traced
+        # contact in I_T.
+        lt = course(ru, "I_L", "H", I_L, jnp.zeros_like(H))
+        found = rho * I_L
+        self._apply_flow(derivs, "I_L", "I_T", found)
 
         # --- Cumulative trackers (assigned; overwrite implicit bookkeeping) --
-        deaths = u[1] + tr[1] + u[3] + tr[3]
-        safe = s_iso * (u[3] + tr[3])
-        derivs["E_total"] = infections - traced
+        deaths = u[1] + tr[1] + lt[1] + u[3] + tr[3]
+        safe = u[5] + tr[5]
+        # X_total counts all chains; X_T_total / E_L_total are parts of it
+        derivs["E_total"] = infections
         derivs["E_T_total"] = traced
-        derivs["I_total"] = alpha_rate * E
+        derivs["E_L_total"] = late
+        derivs["I_total"] = alpha_rate * E + onset_t + onset_l
         derivs["I_T_total"] = onset_t
-        derivs["H_total"] = u[0]
+        derivs["FoundIll_total"] = found + found_at_onset
+        derivs["H_total"] = u[0] + tr[0] + lt[0]
         derivs["H_T_total"] = tr[0]
         derivs["F_total"] = deaths - safe
-        derivs["R_total"] = u[2] + tr[2] + u[4] + tr[4]
+        derivs["R_total"] = u[2] + tr[2] + lt[2] + u[4] + tr[4]
         derivs["D_total"] = gamma_f_rate * F + safe
-        derivs["Deaths"] = deaths
-        derivs["Listed"] = listed
-        derivs["Confirmed"] = q_t * traced + q_u * (infections - traced)
-        derivs["KnownContact"] = q_t * traced + q_u * (listed - traced)
+        derivs["Deaths_total"] = deaths
+        derivs["Listed_total"] = listed
+        # Confirmed and ConfirmedDeaths are counted on the day of the event that
+        # confirms the case, so they line up with reported counts without a
+        # shift. Every admitted case is confirmed (on admission); a case who
+        # dies in the community is confirmed if the death is notified and
+        # swabbed (p_n, or p_n_t for a traced contact; a listed-late case not yet
+        # found is untraced); a community survivor if detected (p_r).
+        notified_deaths = p_n * (u[1] + lt[1]) + p_n_t * tr[1]
+        derivs["Confirmed"] = (u[0] + tr[0] + lt[0] + notified_deaths
+                               + p_r * (u[2] + tr[2] + lt[2]))
+        # A confirmed death: a death in treatment centres (lt[3] is zero: admitted
+        # listed-late cases are in H, counted in u[3]), or a notified community death.
+        derivs["ConfirmedDeaths"] = u[3] + tr[3] + notified_deaths
+        # Confirmed cases who were on a contact list before they were confirmed:
+        # those listed in time (followed up or not), and those found ill. Still
+        # counted at infection: contacts listed but not visited join the
+        # untraced E and I, where they cannot be told apart at confirmation.
+        derivs["KnownContact_total"] = (q_t * in_time_traced + q_u * (listed - in_time_traced)
+                                        + q_t * found_at_onset + rho / o_l * q_t * late)
+        derivs.update(_clock_derivs)
 
         return jnp.stack([derivs[c] for c in self.compartment_list])
 
@@ -1084,22 +1491,26 @@ class EbolaSeihfrTracingLaiModel(Model):
                              follow_up=0.0, theta=None, delay=None):
         """Next-generation reproduction numbers in a fully susceptible population.
 
-        Two case types, untraced (U) and traced (T), each with Legrand's routing.
-        R by route for one case is
+        Three case types: untraced (U), traced in time (T) and listed late (L).
+        U and T each have Legrand's routing, and R by route for one case is
 
             R_I = betaI * kappa * (mean time in I)      [kappa = 1 untraced]
             R_H = betaH * p_IH * (mean time in H)
-            R_F = betaF * Df * (p_IF + p_IH * p_HF * (1 - s_iso))
+            R_F = betaF * Df * (p_IF + p_IH * p_HF)   [p_HF: died in H, buried traditionally]
 
-        A share of the offspring of a detected source is listed (completeness x
-        tau) and traced (x follow-up), exactly as in ``equation``. ``theta`` and
-        ``delay`` override the untraced isolated share and delay (e.g. case
-        finding); the traced chain is then isolated at least as often and as
-        fast.
+        An L case is an untraced case until it is found (rate rho), and a traced
+        case from then on, so its R is a mix of the two. A share of the
+        offspring of a detected source is listed in time (completeness x tau)
+        and traced (x follow-up), and a further share is listed only after
+        onset, exactly as in ``equation``. Of those, the share that is found
+        sooner because its source is detected sooner enters the traced chain
+        directly (``_found_at_onset_share``). ``theta`` and ``delay`` override the
+        untraced admitted share and delay (e.g. case finding); the traced chain
+        is then admitted at least as often and as fast.
 
         NOTE ON ``Rc``: this helper applies no intervention of its own. Called
         with no arguments it returns the UNMITIGATED number in the ``Rc`` key -
-        2.02 at the defaults, i.e. R0, not the post-intervention 0.83. To get
+        2.03 at the defaults, i.e. R0, not the post-intervention 0.83. To get
         the controlled number, pass the reduced coefficients and the two tracing
         fields explicitly::
 
@@ -1109,8 +1520,8 @@ class EbolaSeihfrTracingLaiModel(Model):
                 betaI=model.betaI * (1 - z("community_intervention")),
                 betaH=model.betaH * (1 - z("hospital_intervention")),
                 betaF=model.betaF * (1 - z("funeral_intervention")),
-                completeness=iv["contact_tracing"].transmission_reduction,
-                follow_up=iv["contact_tracing"].adherence)
+                completeness=model.tracing_completeness / 100,
+                follow_up=model.tracing_follow_up / 100)
 
         Every Rc quoted in model.md is computed that way (see ``_post`` in the
         test module), and the ramps are deliberately ignored: these are the
@@ -1119,7 +1530,7 @@ class EbolaSeihfrTracingLaiModel(Model):
         Args:
             betaI (float): Community transmission coefficient per day. Defaults
                 to the instance value, i.e. before interventions.
-            betaH (float): Isolation-unit transmission coefficient per day.
+            betaH (float): Treatment-centre transmission coefficient per day.
                 Defaults to the instance value.
             betaF (float): Burial transmission coefficient per day. Defaults to
                 the instance value.
@@ -1127,20 +1538,26 @@ class EbolaSeihfrTracingLaiModel(Model):
                 in [0, 1]. The default of 0 means no tracing.
             follow_up (float): Contact follow-up rate f, as a fraction in
                 [0, 1]. The default of 0 means no tracing.
-            theta (float): Isolated share of untraced cases, as a fraction in
+            theta (float): Admitted share of untraced cases, as a fraction in
                 [0, 1], overriding ``theta_target`` for a case-finding scenario.
                 Note the unit: ``theta_target`` is a percentage, this is not.
                 Defaults to the instance value.
-            delay (float): Onset-to-isolation delay for untraced cases in days,
+            delay (float): Onset-to-admission delay for untraced cases in days,
                 overriding ``gamma_h``. Defaults to the instance value.
 
         Returns:
-            dict: ``R_untraced``, ``R_traced`` and ``Rc``; ``listed_share`` and
-            ``traced_share`` of new infections at the dominant eigenvector; the
-            confirmed share of each chain; ``delta_traced``; the known-contact
-            share among new confirmed cases; and ``by_route_untraced``, R split
-            into ``community``, ``isolation`` and ``burial`` for one untraced
-            case.
+            dict: ``R_untraced``, ``R_traced``, ``R_late`` and ``Rc``; shares of
+            new infections at the dominant eigenvector: ``listed_share`` (listed
+            while incubating), ``traced_share`` (entering E_T), ``late_share``
+            (entering E_L), ``listed_late_share`` (listed only after onset,
+            wherever they enter) and ``found_ill_share``; ``found_ill_rate``
+            (contact of an untraced source), ``found_ill_rates`` and
+            ``found_at_onset_shares`` by kind of source;
+            the confirmed share of each chain; ``delta_traced``; the
+            known-contact share among new confirmed cases;
+            ``by_route_untraced``, R split into ``community``, ``treatment_centre``
+            and ``burial`` for one untraced case; and ``chains``, the
+            per-chain outcome shares behind the reported indicators.
         """
         # self.alpha / self.gamma_f are the two framework edges: declared in days,
         # inverted to rates at load time. Everything else stays in days.
@@ -1150,52 +1567,125 @@ class EbolaSeihfrTracingLaiModel(Model):
         bH = float(self.betaH if betaH is None else betaH)
         bF = float(self.betaF if betaF is None else betaF)
         de = self.delta_target / 100.0
-        s_iso, p_n, p_n_t = self.s_iso / 100.0, self.p_notify / 100.0, self.p_notify_t / 100.0
+        s_etc, p_n, p_n_t = self.s_etc / 100.0, self.p_notify / 100.0, self.p_notify_t / 100.0
         p_r, kap = self.p_detect_rec / 100.0, self.kappa_t / 100.0
         Di, Dd = float(self.gamma_i), float(self.gamma_d)
         th_u = self.theta_target / 100.0 if theta is None else theta
         Dh_u = max(float(self.gamma_h) if delay is None else float(delay), _MIN_DELAY_DAYS)
         th_t = max(self.theta_t_target / 100.0, th_u)
         Dh_t = min(max(float(self.gamma_h_t), _MIN_DELAY_DAYS), Dh_u)
-        de_t = float(_traced_cfr(de, float(self.cfr_or_day), Dh_t, Dh_u))
+        # the same CFR rule as equation(): odds x cfr_or_day per day without admission
+        Dh_ref = max(float(self.gamma_h), _MIN_DELAY_DAYS)
+        cfr = lambda days: float(_cfr_at_delay(de, float(self.cfr_or_day), days, Dh_ref))  # noqa: E731
+        de_u, de_t, de_c = cfr(Dh_u), cfr(Dh_t), cfr(max(Dd, Dh_ref))
         tau0 = math.exp(-a * float(self.listing_delay))
 
-        cfr_ratio = self.cfr_ratio_comm / 100.0
-
         def chain(th, Dh, delta, kappa, notify):
-            delta_c = min(max(delta * cfr_ratio, 1e-6), 1.0 - 1e-6)
             r = {k: float(v)
-                 for k, v in _routing(th, Dh, Di, Dd, delta, delta_c).items()}
+                 for k, v in _routing(th, Dh, Di, Dd, delta, de_c, s_etc=s_etc).items()}
             R_I = bI * kappa / r["out_I"]
             R_H = bH * r["p_IH"] / r["out_H"]
-            R_F = bF * Df * (r["p_IF"] + r["p_IH"] * r["p_HF"] * (1.0 - s_iso))
+            R_F = bF * Df * (r["p_IF"] + r["p_IH"] * r["p_HF"])
             q = r["p_IH"] + notify * r["p_IF"] + p_r * r["p_IR"]
             tau = q * tau0 * r["out_I"] / (r["out_I"] + a)
-            listed = R_I * tau + R_H * tau0 + R_F * (p_n * tau0)
-            return dict(R_I=R_I, R_H=R_H, R_F=R_F, R=R_I + R_H + R_F, q=q, listed=listed)
+            # offspring whose source is detected: listed in time / only after onset
+            in_time = R_I * tau + R_H * tau0 + R_F * (p_n * tau0)
+            late_home = R_I * (q - tau)                 # infected by the case at home
+            late_known = R_H * (1.0 - tau0) + R_F * p_n * (1.0 - tau0)   # source already known
+            return dict(
+                R_I=R_I, R_H=R_H, R_F=R_F, R=R_I + R_H + R_F, q=q, out_I=r["out_I"],
+                in_time=in_time, too_late=late_home + late_known,
+                late_home=late_home, late_known=late_known,
+                # outcome shares per case, for the reported indicators
+                admitted=r["p_IH"], deaths_admitted=r["p_IH"] * r["p_H_die"],
+                deaths_community_confirmed=notify * r["p_IF"],
+                survivors_community_confirmed=p_r * r["p_IR"], cfr=r["cfr_overall"])
 
-        cu = chain(th_u, Dh_u, de, 1.0, p_n)
+        cu = chain(th_u, Dh_u, de_u, 1.0, p_n)
         ct = chain(th_t, Dh_t, de_t, kap, p_n_t)
-        Lu, Lt = completeness * cu["listed"], completeness * ct["listed"]
-        K = np.array([[cu["R"] - follow_up * Lu, ct["R"] - follow_up * Lt],
-                      [follow_up * Lu, follow_up * Lt]])
+        # A listed-late case: untraced until found (rate rho), traced afterwards.
+        o_u, o_t = cu["out_I"], ct["out_I"]
+        L = float(self.listing_delay)
+        rho = float(_found_ill_rate(o_u, a, L))
+        o_l = o_u + rho
+        stay, found = o_u / o_l, rho / o_l          # leaves by an ordinary exit / is found
+        mix = lambda key: stay * cu[key] + found * ct[key]  # noqa: E731
+        R_I_l = bI / o_l + found * ct["R_I"]        # before being found, then as traced
+        s_l, s_t = o_l / (o_l + a), o_t / (o_t + a)
+        # detected at its own exit (a), or once found, on leaving I_T (b)
+        q_la, q_lb = stay * cu["q"], found * ct["q"]
+        q_l = q_la + q_lb
+        tau_l = tau0 * s_l * (q_la + q_lb * s_t)
+        late_la = q_la * (1.0 - tau0 * s_l)
+        late_lb = q_lb * (1.0 - tau0 * s_l * s_t)
+        # Share of each source's listed-late contacts that enters the traced
+        # chain directly, exactly as in ``equation`` (0 for an untraced source).
+        x = lambda wait: float(_found_at_onset_share(wait, rho, o_u))  # noqa: E731
+        x_t = x(_found_ill_wait(o_t, a, L))
+        x_la = x(_found_ill_wait(o_l, a, L))
+        x_lb = x(_found_ill_wait(o_l, a, L, then_out_I=o_t))
+        x_k = x(_late_onset_wait(a, L))
+        cu["at_onset"] = x_k * cu["late_known"]
+        ct["at_onset"] = x_t * ct["late_home"] + x_k * ct["late_known"]
+        cl = dict(
+            R_I=R_I_l, R_H=mix("R_H"), R_F=mix("R_F"), q=q_l, out_I=o_l,
+            in_time=((bI / o_l) * tau_l + found * ct["in_time"]
+                     + stay * (cu["R_H"] * tau0 + cu["R_F"] * p_n * tau0)),
+            too_late=((bI / o_l) * (late_la + late_lb) + found * ct["too_late"]
+                      + stay * cu["late_known"]),
+            at_onset=((bI / o_l) * (x_la * late_la + x_lb * late_lb) + found * ct["at_onset"]
+                      + stay * x_k * cu["late_known"]),
+            admitted=mix("admitted"), deaths_admitted=mix("deaths_admitted"),
+            deaths_community_confirmed=mix("deaths_community_confirmed"),
+            survivors_community_confirmed=mix("survivors_community_confirmed"),
+            cfr=mix("cfr"))
+        cl["R"] = cl["R_I"] + cl["R_H"] + cl["R_F"]
+
+        # Next-generation matrix over (U, T, L): column = type of the source.
+        cf = completeness * follow_up
+        K = np.zeros((3, 3))
+        for j, src in enumerate((cu, ct, cl)):
+            to_T = cf * (src["in_time"] + src["at_onset"])
+            to_L = cf * (src["too_late"] - src["at_onset"])
+            K[:, j] = (src["R"] - to_T - to_L, to_T, to_L)
         ev, vec = np.linalg.eig(K)
         i = int(np.argmax(ev.real))
         v = np.abs(vec[:, i].real)
-        v = v / v.sum() if v.sum() > 0 else np.array([1.0, 0.0])
-        new = v[0] * cu["R"] + v[1] * ct["R"]
-        listed = v[0] * Lu + v[1] * Lt
-        traced = follow_up * listed
-        confirmed = ct["q"] * traced + cu["q"] * (new - traced)
-        known = ct["q"] * traced + cu["q"] * (listed - traced)
+        v = v / v.sum() if v.sum() > 0 else np.array([1.0, 0.0, 0.0])
+        srcs = (cu, ct, cl)
+        new = sum(v[j] * srcs[j]["R"] for j in range(3))
+        listed = completeness * sum(v[j] * srcs[j]["in_time"] for j in range(3))
+        in_time_traced = follow_up * listed
+        listed_late = cf * sum(v[j] * srcs[j]["too_late"] for j in range(3))
+        at_onset = cf * sum(v[j] * srcs[j]["at_onset"] for j in range(3))
+        traced = in_time_traced + at_onset          # enter the traced chain (E_T)
+        late = listed_late - at_onset               # wait in the community (E_L)
+        untraced = new - traced - late
+        confirmed = ct["q"] * traced + cl["q"] * late + cu["q"] * untraced
+        known = (ct["q"] * in_time_traced + cu["q"] * (listed - in_time_traced)
+                 + ct["q"] * at_onset + found * ct["q"] * late)
+        share = lambda x: float(x / new) if new > 0 else 0.0  # noqa: E731
         return {
-            "R_untraced": cu["R"], "R_traced": ct["R"], "Rc": float(ev[i].real),
-            "listed_share": float(listed / new) if new > 0 else 0.0,
-            "traced_share": float(v[1]),
+            "R_untraced": cu["R"], "R_traced": ct["R"], "R_late": cl["R"],
+            "Rc": float(ev[i].real),
+            "listed_share": share(listed), "traced_share": share(traced),
+            "late_share": share(late), "listed_late_share": share(listed_late),
+            "found_ill_share": share(at_onset + found * late),
+            "found_ill_rate": rho,
+            "found_ill_rates": {"untraced": rho, "traced": 1.0 / float(_found_ill_wait(o_t, a, L)),
+                                "late_own_exit": 1.0 / float(_found_ill_wait(o_l, a, L)),
+                                "late_found_first": 1.0 / float(
+                                    _found_ill_wait(o_l, a, L, then_out_I=o_t))},
+            "found_at_onset_shares": {"traced": x_t, "late_own_exit": x_la,
+                                      "late_found_first": x_lb, "known": x_k},
             "known_contact_share_confirmed": float(known / confirmed) if confirmed > 0 else 0.0,
             "confirmed_share_untraced": cu["q"], "confirmed_share_traced": ct["q"],
-            "delta_traced": de_t,
+            "confirmed_share_late": cl["q"],
+            "delta_traced": de_t, "delta_untraced": de_u, "delta_never_admitted": de_c,
+            "chains": {"untraced": cu, "traced": ct, "late": cl,
+                       "weights": {"untraced": share(untraced), "traced": share(traced),
+                                   "late": share(late)}},
             "by_route_untraced": {
-                "community": cu["R_I"], "isolation": cu["R_H"], "burial": cu["R_F"],
+                "community": cu["R_I"], "treatment_centre": cu["R_H"], "burial": cu["R_F"],
             },
         }
