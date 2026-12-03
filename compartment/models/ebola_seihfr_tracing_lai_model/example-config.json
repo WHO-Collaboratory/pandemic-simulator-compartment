@@ -3,28 +3,32 @@
   "end_date": "2027-05-14",
   "Disease": {
     "disease_type": "ebola_seihfr_tracing_lai",
-    "betaI": 0.1638,
-    "betaH": 0.0247,
-    "betaF": 0.6354,
+    "betaI": 0.1651,
+    "betaH": 0.0249,
+    "betaF": 0.5307,
     "gamma_h": 7.0,
     "gamma_i": 12.0,
     "gamma_d": 11.0,
     "theta_target": 26.0,
     "delta_target": 29.0,
-    "cfr_ratio_comm": 100.0,
-    "s_iso": 100.0,
+    "s_etc": 100.0,
     "gamma_h_t": 4.7,
     "theta_t_target": 80.0,
     "kappa_t": 100.0,
-    "cfr_or_day": 1.11,
+    "cfr_or_day": 1.07,
     "listing_delay": 1.0,
-    "p_notify": 57.0,
-    "p_notify_t": 67.0,
+    "p_alert": 85.2,
+    "p_swab": 66.9,
     "p_detect_rec": 5.0,
-    "ramp_days": 7.0,
+    "tracing_ramp_days": 7.0,
+    "case_finding_ramp_days": 7.0,
     "community_ramp_days": 95.0,
     "hospital_ramp_days": 95.0,
-    "funeral_ramp_days": 95.0
+    "funeral_ramp_days": 95.0,
+    "tracing_completeness": 24.1,
+    "tracing_follow_up": 86.0,
+    "case_finding_theta": 80.0,
+    "case_finding_delay_cut": 25.0
   },
   "TransmissionEdges": {
     "items": [
@@ -73,7 +77,7 @@
           "name": "community_intervention",
           "display_name": "Community Transmission Control"
         },
-        "transmission_percentage": 58.3,
+        "transmission_percentage": 58.4,
         "start_date": "2026-05-15",
         "end_date": null,
         "adherence_min": 100.0
@@ -81,7 +85,7 @@
       {
         "Intervention": {
           "name": "hospital_intervention",
-          "display_name": "Isolation-Unit Infection Control"
+          "display_name": "Treatment-centre infection control"
         },
         "transmission_percentage": 40.0,
         "start_date": "2026-05-15",
@@ -101,12 +105,10 @@
       {
         "Intervention": {
           "name": "contact_tracing",
-          "display_name": "Contact Tracing and Follow-up"
+          "display_name": "Contact Tracing"
         },
-        "transmission_percentage": 36.3,
         "start_date": "2026-05-15",
-        "end_date": null,
-        "adherence_min": 86.0
+        "end_date": null
       }
     ]
   },
