@@ -111,31 +111,33 @@ do not enter a prevalence estimate directly.
 outbreak's cases) from 14 May 2026, when INRB confirmed the first eight cases,
 to 14 May 2027.
 
-- **Seed:** 345 people, fitted.
+- **Seed:** 329 people, fitted.
 - **Interventions:** all four (community control, treatment-centre infection control,
   safe burial, contact tracing) start on 15 May 2026, the day the outbreak was
   declared, and build up over their scale-up periods. The record fits this:
   field hospitals on 17 May, a ban on funeral wakes on 22 May, the first
-  treatment centre on 1 June, tracing under way by 2 June. Moving the tracing
-  start anywhere between 15 May and 1 July changes the fit by less than 0.005
-  in log-RMSE.
-- **Fitted to the curve:** only the seed and the community scale-up period. R0
-  and the community reduction come from Ituri's two growth regimes (see
-  *Validation*).
+  treatment centre on 1 June, tracing under way by 2 June.
+- **Calibrated (Bayesian, 4 December 2026):** R0 (the β scale, route split
+  kept), the community reduction, listing completeness `c`, `cfr_or_day`, the
+  seed and the scale-up period, jointly, to Ituri's confirmed cases and deaths
+  between consecutive INSP situation reports (31 May – 25 October 2026) and to
+  the known-contact share (15% by 12 July). Negative-binomial likelihood, NUTS
+  sampling; `cfr_or_day` has Rosello et al.'s estimate as its prior. The
+  defaults are the posterior draw nearest the marginal medians, and each range
+  is the 95% credible interval (see *Bayesian fitting* in `evidence.md`).
 
 | Confirmed cases per day | Model | Ituri reported |
 |---|---|---|
-| 20 June | 34 | 32 |
-| 25 July | 63 | 115 |
-| 15 August | 65 | 68 |
-| 15 September | 50 | 43 |
-| 20 October | 35 | 35 |
+| 20 June | 36 | 32 |
+| 25 July | 65 | 115 |
+| 15 August | 60 | 68 |
+| 15 September | 45 | 43 |
+| 20 October | 33 | 35 |
 
 The model column is the daily increment of `Confirmed`, with no time shift.
-Log-RMSE over these five points is 0.277; the one clear miss is the late-July
-peak. Against the full daily Ituri series (18 June – 22 October, digitised from
-the INSP situation reports and not redistributed), the 19 November defaults
-scored 0.178.
+Log-RMSE over these five points is 0.270; the one clear miss is the late-July
+peak. The fit itself uses every interval between reports, not these points
+(INSP series digitised from the public situation reports, not redistributed).
 
 **Not for bed planning.** The treatment-centre stay is the rest of the course, while
 real discharge needs two negative PCR tests, so H understates patients in
@@ -164,17 +166,17 @@ Nine series are delivered:
 **How to compare with a situation report:**
 
 - **Cases: use `Confirmed`, not `I_total`.** An untraced case is detected with
-  probability 0.43, a traced case 0.85 and a contact listed after onset 0.64,
-  so in the shipped run only 46% of people who fall ill are confirmed.
+  probability 0.44, a traced case 0.86 and a contact listed after onset 0.65,
+  so in the shipped run only 47% of people who fall ill are confirmed.
 - **Deaths: use `ConfirmedDeaths`, not `D`.** `D` is all Ebola deaths; 43% of
-  community deaths are never alerted and swabbed, so all deaths run about 1.46×
+  community deaths are never alerted and swabbed, so all deaths run about 1.47×
   `ConfirmedDeaths`.
-- **CFR: use `ConfirmedDeaths / Confirmed`** (0.485 in the shipped run, 0.486
-  reported nationally). It is higher than the input δ (29%) because a
+- **CFR: use `ConfirmedDeaths / Confirmed`** (0.488 in the shipped run, 0.486
+  reported nationally, 0.473 in Ituri). It is higher than the input δ (29%) because a
   community death is swabbed far more often than a community survivor is found.
 - **No time shift is needed.** Both series are counted on the day a case is
   confirmed (admission, a notified death in the community or a detected
-  survivor), on average 14 days after infection. The 345 seed cases are
+  survivor), on average 14 days after infection. The 329 seed cases are
   counted too.
 - **Confirmed only.** The model has no probable cases, so a report's headline
   total (confirmed plus probable) is larger by construction.
@@ -191,11 +193,11 @@ code. Values are for the shipped run.
 |---|---|
 | Cumulative infections, onsets, admissions (all chains) | `E_total`, `I_total`, `H_total` |
 | Their traced parts | `E_T_total`, `I_T_total`, `H_T_total` |
-| Infections entering the traced chain | `E_T_total / E_total` = 0.05 |
+| Infections entering the traced chain | `E_T_total / E_total` = 0.06 |
 | Contacts listed after onset who wait in the community | `E_L_total` = 0.05 of infections |
-| Listed contacts found already ill | `FoundIll_total` = 0.026 of infections |
+| Listed contacts found already ill | `FoundIll_total` = 0.030 of infections |
 | All deaths | `Deaths_total` (= F + D) |
-| Confirmed cases who were known contacts | `KnownContact_total / Confirmed` = 0.15, the indicator `c` is calibrated to |
+| Confirmed cases who were known contacts | `KnownContact_total / Confirmed` = 0.16 over the run, 0.16 by 12 July; `c` is calibrated to the 15% reported by then |
 | Infections in contacts listed while incubating | `Listed_total` (a share `f` is followed up) |
 | Traditional funerals, recoveries, burials | `F_total`, `R_total`, `D_total` |
 | Scale-up clocks (0 to 1, used only for threshold activation) | `community_elapsed_total`, `hospital_elapsed_total`, `funeral_elapsed_total`, `tracing_elapsed_total`, `case_finding_elapsed_total` |
@@ -203,8 +205,8 @@ code. Values are for the shipped run.
 **Reproduction numbers.** `reproduction_numbers()` returns R by route, R0 and
 Rc from the three-type next-generation matrix, plus the traced, listed-late and
 found-ill shares and the confirmed share of each chain. Called with no arguments
-it returns the **unmitigated** value (2.03) in `Rc`; pass the reduced
-coefficients and the tracing fields for the controlled value (0.83), as its
+it returns the **unmitigated** value (2.16) in `Rc`; pass the reduced
+coefficients and the tracing fields for the controlled value (0.84), as its
 docstring shows.
 
 ## Interventions
@@ -245,7 +247,7 @@ The framework's comparison run without interventions empties the list, which
 switches both off with the rest.
 
 - **Contact tracing has a ceiling.** Only infections caused by detected sources
-  can be listed, so even c = f = 100% reaches about half of infections (35%
+  can be listed, so even c = f = 100% reaches about half of infections (36%
   followed up from before onset, 18% found already ill).
 - **Case finding reaches what tracing cannot**, because it does not need the
   source to be detected. θ′ replaces θ.
@@ -256,8 +258,8 @@ switches both off with the rest.
   al.'s (2014) scenario with Legrand's model. Observed changes of that size:
   28% → 81% admitted with rapid-response teams in Liberia (Kateh et al. 2015),
   5.3 → 4.3 days to hospitalisation in West Africa (WHO Ebola Response Team
-  2015). The share matters far more (Rc 0.831 → 0.620) than the delay (0.808);
-  both give 0.555.
+  2015). The share matters far more (Rc 0.837 → 0.625) than the delay (0.815);
+  both give 0.563.
 
 ### Timing
 
@@ -266,7 +268,7 @@ switches both off with the rest.
   %). An intervention with only an end date or end threshold never starts.
 - **Scale-up is gradual.** Each measure reaches full strength linearly over its
   own period: `community_ramp_days`, `hospital_ramp_days`, `funeral_ramp_days`
-  (95 days: treatment centres and burial teams take weeks to build) and
+  (83 days: treatment centres and burial teams take weeks to build) and
   `tracing_ramp_days`, `case_finding_ramp_days` (7 days: teams can be fielded
   within days; at least 1 day, since a hard step stalls the solver). Set the
   first three to 0 for Legrand's steps.
@@ -289,14 +291,17 @@ Evidence grades: **A** direct 2026 measurement · **B** derived from 2026 data �
 **C** earlier Bundibugyo outbreak · **D** other Ebola outbreaks · **E**
 assumption. The indicators come from different dates (delays May–June,
 known-contact share July, θ, CFR, burials and follow-up October), so the
-defaults are a composite. Full derivations are in [`evidence.md`](./evidence.md).
+defaults are a composite. Rows marked **Bayesian** are calibrated jointly
+(4 December 2026): the default is the posterior draw nearest the marginal
+medians and the range is the 95% credible interval. Full derivations are in
+[`evidence.md`](./evidence.md).
 
 | Parameter | Default | Range | Meaning | Grade | Source |
 |---|---|---|---|---|---|
-| R0 (sets the βs) | 2.03 | 1.8–3.7 | Basic reproduction number | B | Inverted from Ituri's climb, 15 Jun – 25 Jul 2026 (R = 1.81 with early measures running; bounded 1.81–2.03). Published 2026 estimates (1.83–3.67) are case-based and inflated by the testing scale-up |
-| `betaI` | 0.1651 /day | 0.1465–0.3012 | Community transmission | B level, E split | R0 at a community share of 85%; the split is a prior, unmeasured in 2026 |
-| `betaH` | 0.0249 /day | 0–0.0498 | Treatment-centre transmission | B level, E split | (1 − 0.85) × βI, a treatment-centre share of 1.5% |
-| `betaF` | 0.5307 /day | 0.4710–0.9681 | Traditional-burial transmission | B level, E split | R0 at a burial share of 13.5%; historical anchors only, so run 8% and 25% |
+| R0 (sets the βs) | 2.16 | 1.88–2.55 | Basic reproduction number | B Bayesian | Ituri cases and deaths, 31 May – 25 Oct 2026 (posterior median 2.17). Published 2026 estimates (1.83–3.67) are case-based and inflated by the testing scale-up |
+| `betaI` | 0.1760 /day | 0.1532–0.2078 | Community transmission | B Bayesian level, E split | R0 at a community share of 85%; the split is a prior, unmeasured in 2026. Range from the R0 interval |
+| `betaH` | 0.0265 /day | 0.0231–0.0313 | Treatment-centre transmission | B Bayesian level, E split | (1 − 0.85) × βI, a treatment-centre share of 1.5% |
+| `betaF` | 0.5388 /day | 0.4689–0.6360 | Traditional-burial transmission | B Bayesian level, E split | R0 at a burial share of 13.5%; historical anchors only, so run 8% and 25% |
 | `alpha` (edge) | 8.0 d | 6.3–12 | Incubation period | C | Uganda 2007 median 7 d (Wamala et al. 2010); pooled BDBV 7.65 d |
 | `gamma_h` | 7.0 d | 5–10 | Onset to admission, untraced (a route rate, not the realised wait) | B | DRC onset-to-sampling mean 7.4 d, an upper bound (Akilimali et al. 2026) |
 | `gamma_i` | 12 d | 10–17 | Onset to end of infectiousness, survivors | C | Uganda 2007 median 10 d; Isiro 2012 onset-to-discharge 11.85 d |
@@ -304,61 +309,62 @@ defaults are a composite. Full derivations are in [`evidence.md`](./evidence.md)
 | `gamma_f` (edge) | 2 d | 1–4 | Death to traditional burial | D | Legrand et al. 2007; West Africa 2.0–4.5 d |
 | `theta_target` | 26% | 22–29 | Share of untraced symptomatic cases ever admitted (θ) | B | From the community share of confirmed deaths, 62.1% (CDC MMWR 75(35), INSP), jointly with the notified share |
 | `delta_target` | 29% | 27–33 | CFR of a case admitted after Dh (δ), the model's CFR input | B | Identity (intra-CTE deaths / confirmed) ÷ (confirmed ever admitted) = 0.1843 / 0.636, INSP sitrep 167. Not the crude confirmed CFR (48.6%), which is an output |
-| `cfr_or_day` | 1.07 | 1.00–1.21 | Odds ratio of death per day without admission | B calibrated | Fitted to the community share of confirmed deaths and the confirmed-case CFR; inside Rosello et al. 2015 (1.11). Gives 25.9% for a traced case, 34.9% for a case never admitted. 1.0 = Legrand |
+| `cfr_or_day` | 1.09 | 1.01–1.16 | Odds ratio of death per day without admission | B Bayesian | Prior: Rosello et al. 2015, 1.11 (1.02–1.21); updated by Ituri's confirmed deaths (posterior median 1.08). Gives 25.1% for a traced case, 36.6% for a case never admitted. 1.0 = Legrand |
 | `p_alert` | 85.2% | 70–100 | Deaths outside treatment centres reported (untraced cases) | E | Unmeasurable; set so the notified share `p_alert` × `p_swab` is 57%. Traced contacts' deaths are always reported |
 | `p_swab` | 66.9% | 62–72 | Reported deaths outside treatment centres swabbed | B | Death-weighted swab coverage, Oct 2026 (Ituri 69.2%); CDC 72% |
 | `p_detect_rec` | 5% | 3–12 | Community survivors ever detected | B | Capped by the 14.25% of confirmed cases with no recorded outcome (INSP sitrep 167) |
 | `s_etc` | 100% | 80–100 | Deaths in treatment centres given a safe burial | E | Standard practice, never reported. 0 = Legrand |
 | `gamma_h_t` | 4.7 d | 3.0–5.5 | Onset to admission, traced | D | Uganda 2022 ratio scaled to 7.0 d (Wanyana et al. 2024); Keita et al. 2023: 4.8 d |
-| `theta_t_target` | 80% | 60–100 | Share of traced cases ever admitted (θ_T) | E | Floor 62.6% (INSP sitreps 164–167); 100% moves Rc only to 0.823 |
+| `theta_t_target` | 80% | 60–100 | Share of traced cases ever admitted (θ_T) | E | Floor 62.6% (INSP sitreps 164–167); 100% moves Rc only to 0.827 |
 | `kappa_t` | 100% | 24–100 | Infectiousness of a traced case before admission (κ_T) | E | No per-day estimate; 100% is conservative |
 | `listing_delay` | 1 d | 0.5–3 | Detection of a case to listing of its contacts | E | Never reported in 2026 |
-| `tracing_completeness` | 24.1% | 16–32 | Share of a detected case's contacts listed (c) | B calibrated | With the community reduction, so Rc = 0.83 and 15% of new confirmed cases are known contacts (CDC MMWR 75(35)); that indicator was last published on 12 July 2026 |
+| `tracing_completeness` | 26.8% | 18.6–36.0 | Share of a detected case's contacts listed (c) | B Bayesian | Fitted with the rest to the share of confirmed cases who were known contacts, 15% by 12 July 2026 (CDC MMWR 75(35)), the last time it was published (posterior median 26.3%) |
 | `tracing_follow_up` | 86% | 78–93 | Share of listed contacts visited (f) | A | Ituri: 78.1% (15 Jul), 88% (late Aug), 92.8% (20–23 Oct), WHO DON613/DON622, AFRO sitrep 15 |
 | `tracing_ramp_days`, `case_finding_ramp_days` | 7 d | 3–21 | Scale-up periods of tracing and case finding | E | Assumption |
-| Community control: coverage × effectiveness | 100% × 58.4% | — | Reduction in community transmission | B calibrated | A residual, calibrated so Rc = 0.83 (Ituri plateau, 1 Aug – 25 Oct 2026) |
-| Treatment-Centre Infection Control | 95% × 40% | — | Reduction in in-unit transmission | E | Facility IPC scorecards 17.6–53.3% of target, Aug–Oct 2026 |
+| Community control: coverage × effectiveness | 100% × 60.9% | 54.6–67.8% | Reduction in community transmission | B Bayesian | A residual that absorbs everything not modelled explicitly (posterior median 61.7%). Gives Rc = 0.84; Ituri's plateau, 1 Aug – 25 Oct 2026, gives 0.83 |
+| Treatment-Centre Infection Control | 100% × 40% | — | Reduction in in-unit transmission | E | Facility IPC scorecards 17.6–53.3% of target, Aug–Oct 2026 |
 | Safe burial: completion × effectiveness | 70% × 80% = 56% | 40–75 (product) | Reduction in burial transmission | B × E | Completion from INSP alert-completion ratios (66–102%, about 55% in late October); effectiveness assumed |
-| `community_ramp_days` | 95 d | 70–120 | Scale-up of community control | B fitted | Ituri curve; 90–100 days fit about equally well |
-| `hospital_ramp_days`, `funeral_ramp_days` | 95 d | 70–120 | Scale-up of the other two | E | Not identified by the curve; set to the community value |
+| `community_ramp_days` | 83 d | 74–95 | Scale-up of community control | B Bayesian | Ituri curve (posterior median 84 d) |
+| `hospital_ramp_days`, `funeral_ramp_days` | 83 d | 74–95 | Scale-up of the other two | E | Not identified separately; tied to the community value in the fit |
 | `case_finding_theta` | 80% | — | Share of all symptomatic cases admitted with case finding (θ′); 0 leaves θ | scenario | Rivers et al. 2014 |
 | `case_finding_delay_cut` | 25% | — | Cut in the onset-to-admission delay with case finding | scenario | Rivers et al. 2014 |
 
 ### What the defaults imply
 
-- **R0 = 2.03** (mean generation interval 18.8 days); **Rc = 0.831** with the
-  default interventions. One untraced case causes 0.856 infections, a traced
-  case 0.535 and a contact listed after onset 0.696.
-- **Detection:** 43% of untraced cases are ever detected, 85% of traced cases
-  and 64% of contacts listed after onset.
-- **Tracing:** of new infections, 5.0% are followed up from before onset and
-  5.0% are listed after onset, of whom 53% are found before leaving the
-  community. 15% of new confirmed cases are known contacts.
-- **CFR:** 29% for a case admitted at 7 days, 25.9% for a traced case, 34.9%
+- **R0 = 2.16** (mean generation interval 18.8 days); **Rc = 0.837** with the
+  default interventions (posterior 0.79–0.88). One untraced case causes 0.866
+  infections, a traced case 0.543 and a contact listed after onset 0.705.
+- **Detection:** 44% of untraced cases are ever detected, 86% of traced cases
+  and 65% of contacts listed after onset.
+- **Tracing:** of new infections, 5.8% are followed up from before onset and
+  5.7% are listed after onset, of whom 53% are found before leaving the
+  community. 16% of confirmed cases are known contacts.
+- **CFR:** 29% for a case admitted at 7 days, 25.1% for a traced case, 36.6%
   for a case never admitted.
 - **Ceilings:** full listing and follow-up takes Rc to 0.69; case finding
-  (θ′ 80%, delay −25%) to 0.56, and deaths per case from 32.7% to 28.4%.
+  (θ′ 80%, delay −25%) to 0.56, and deaths per case from 33.8% to 28.2%.
 
 | Built up in the order deployed | Rc | Removed from the default set | Rc |
 |---|---|---|---|
-| no interventions | 2.028 | community control | 1.810 |
-| + community control | 1.022 | safe burial | 0.973 |
-| + treatment-centre infection control | 1.009 | contact tracing | 0.856 |
-| + safe burial | 0.856 | treatment-centre infection control | 0.846 |
-| + contact tracing | **0.831** | | |
-| + case finding | 0.555 | | |
+| no interventions | 2.160 | community control | 1.920 |
+| + community control | 1.042 | safe burial | 0.987 |
+| + treatment-centre infection control | 1.029 | contact tracing | 0.866 |
+| + safe burial | 0.866 | treatment-centre infection control | 0.853 |
+| + contact tracing | **0.837** | | |
+| + case finding | 0.563 | | |
 
-Perfect version of each, others at default: community at 80% → 0.469, tracing
-at c = f = 100% → 0.686, safe burial at 100% → 0.719, treatment-centre infection
-control at 100% → 0.809. Community control carries about 84% of the achieved
+Perfect version of each, others at default: community at 80% → 0.498, tracing
+at c = f = 100% → 0.692, safe burial at 100% → 0.719, treatment-centre infection
+control at 100% → 0.813. Community control carries about 85% of the achieved
 reduction, which restates the route split. Tracing looks small at its default
 because listing completeness is low; at full listing it is worth as much as
 perfect safe burial.
 
 **Safe burial is the most uncertain lever**, because the burial share of R0 is
-assumed. Refitted to the same targets, Rc at 100% safe burial is 0.765 at an 8%
-burial share, 0.719 at 13.5% and 0.623 at 25%. Current dynamics barely change,
-but what safe burial can achieve does: **run 8% and 25%.**
+assumed. Refitted to the same data (maximum likelihood), Rc at 100% safe burial
+is 0.757 at an 8% burial share, 0.704 at 13.5% and 0.591 at 25%; the data
+cannot tell these shares apart (log-likelihoods within 0.11). Current dynamics
+barely change, but what safe burial can achieve does: **run 8% and 25%.**
 
 ## Validation
 
@@ -367,76 +373,91 @@ R0 = 2.69: community 0.50, hospital 0.42, burial 1.77; Gulu R0 = 2.67: 2.60,
 0.007, 0.07), and a test checks the model against an independent
 implementation of his Table 2 transitions.
 
-**Ituri: two growth regimes.** The defaults are fitted to Ituri, the single
+**Ituri: the Bayesian fit.** The defaults are fitted to Ituri, the single
 focus with 69% of cases, not to the national curve, which superimposes eight
-provinces and inverts to a lower R0 (1.56).
+provinces and inverts to a lower R0 (1.56). Two chains of 1,000 draws converge
+(R-hat ≤ 1.008, effective sample size ≥ 653, no divergences). Posterior
+medians and 95% intervals, with log-uniform priors on the seed and the
+scale-up (7 December): R0 2.21 (1.91–2.52), Rc 0.832 (0.775–0.876),
+community reduction 62.1% (54.6–68.4%), `c` 26.3% (18.7–35.5%), `cfr_or_day`
+1.08 (1.01–1.16), scale-up 84 d (73–96), seed 312 (215–445). The defaults and
+ranges come from the 4 December run, whose priors on the seed and scale-up were
+centred on the 3 December calibration; no median differs by more than 0.2 SD. R0, the community
+reduction and the seed are correlated (|r| ≈ 0.9): the data pin Rc well and R0
+less well. Maximum likelihood agrees (R0 2.23, Rc 0.831).
+
+The earlier calibration read the two growth regimes directly. They still hold:
 
 | Regime | r (/day) | Implied R | Model |
 |---|---|---|---|
-| Climb, 15 Jun – 25 Jul 2026 | +0.0366 | 1.81 | sets R0 = 2.03 |
-| Plateau, 1 Aug – 25 Oct 2026 | −0.0093 | 0.83 | Rc = 0.831, r = −0.0095 |
+| Climb, 15 Jun – 25 Jul 2026 | +0.0366 | 1.81 | R0 = 2.16, with the early measures already scaling up |
+| Plateau, 1 Aug – 25 Oct 2026 | −0.0093 | 0.83 | Rc = 0.837; the run declines at −0.0091/day |
 
-Fitting the whole curve instead agreed (R0 2.02 with a 90–100 day scale-up, at
-the 19 November defaults). The model cannot reproduce the sharp late-July peak
-(63 confirmed cases per day against 115): one homogeneous population cannot
-make a peak that sharp.
+The model cannot reproduce the sharp late-July peak (65 confirmed cases per day
+against 115): one homogeneous population cannot make a peak that sharp.
 
 **Ituri: out of sample.** Data after 25 October set no parameter. Cumulative
 confirmed cases in the reports that followed (WHO DON625 and DON630, ECDC 26
-November, INSP sitrep 201) are within 1%:
+November, INSP sitrep 201) are within 3.4%, and confirmed deaths within 1%:
 
-| Date | Model | Reported |
-|---|---|---|
-| 3 November | 7,557 | 7,485 |
-| 17 November | 7,964 | 7,946 |
-| 24 November | 8,148 | 8,140 |
-| 1 December | 8,320 | 8,320 |
+| Date | Cases, model | Cases, reported | Deaths, model | Deaths, reported |
+|---|---|---|---|---|
+| 3 November | 7,332 | 7,485 | 3,558 | 3,532 |
+| 17 November | 7,707 | 7,946 | 3,744 | 3,751 |
+| 24 November | 7,877 | 8,140 | 3,829 | 3,843 |
+| 1 December | 8,036 | 8,320 | 3,908 | 3,932 |
 
-Confirmed cases per day are within 12%. The decline since late September may be
-slower than in the model (0.5–0.85% per day reported, depending on the start
-date, against 0.97%), which would mean Rc ≈ 0.85–0.91. The last two reports do
-not show it, so the defaults are kept; if later reports do, the default
-projection (8,939 confirmed cases by 31 December) is too optimistic.
+The reported counts lie inside the 95% posterior band on all four dates.
+Confirmed cases per day run 2–19% below the reports in November: the decline
+since late September is slower than in the model (0.5–0.85% per day reported,
+depending on the start date, against 0.93%), which would mean Rc ≈ 0.85–0.91.
+If later reports confirm it, the default projection (8,612 confirmed cases by
+31 December) is too optimistic.
 
-**Severity indicators.** One fitted number, `cfr_or_day`, matches two national
-2026 indicators with the full model (chains weighted as in the shipped run):
+**Severity indicators.** National 2026 indicators against the full model
+(chains weighted as in the shipped run). `cfr_or_day` is now fitted to Ituri's
+confirmed deaths, not to the first two rows:
 
 | Indicator | Model | Reported | Status |
 |---|---|---|---|
-| Community share of confirmed deaths | 0.620 | 0.621 | fitted |
-| Confirmed-case CFR | 0.486 | 0.486 | fitted |
-| CFR of admitted cases | 0.284 | 0.264–0.331 | not independent: δ was set from these counts |
-| Confirmed cases ever admitted | 0.650 | 0.556–0.698 | independent; wide bracket |
-| No recorded outcome | 0.049 | ≤ 0.1425 | independent, one-sided |
-| Ascertainment | 0.46 | 0.41–0.50 (epiforecasts) | independent |
+| Community share of confirmed deaths | 0.627 | 0.621 | θ set from it |
+| Confirmed-case CFR | 0.488 | 0.486 (Ituri 0.473) | `p_detect_rec` set from it |
+| CFR of admitted cases | 0.281 | 0.264–0.331 | not independent: δ was set from these counts |
+| Confirmed cases ever admitted | 0.647 | 0.556–0.698 | independent; wide bracket |
+| No recorded outcome | 0.046 | ≤ 0.1425 | independent, one-sided |
+| Ascertainment | 0.47 | 0.41–0.50 (epiforecasts) | independent |
 | Notified share of community deaths | 0.57 | ≤ 0.669 (`p_swab`) | independent, one-sided |
 
-The run's own series give 0.621 and 0.485 for the first two rows. θ and
-`p_detect_rec` were set from the same two indicators, so their match is a
-consistency check, not validation; the growth regimes and the out-of-sample
-check carry the validation.
+The run's own series give a confirmed-case CFR of 0.488. θ and `p_detect_rec`
+were set from the first two rows, so their match is a consistency check, not
+validation; the Bayesian fit and the out-of-sample check carry the validation.
 
-**Other provinces (examples, not shipped).** Fitted from the public INSP
-situation reports (no. 017–201), with WorldPop populations; every other input
-keeps its Ituri default.
+**Other provinces (examples, not shipped).** Fitted on 7 December 2026 with the
+Bayesian method above, to the public INSP situation reports (no. 017–201), with
+WorldPop populations. R0, `cfr_or_day` and `tracing_completeness` stay at the
+Ituri defaults; community control, the scale-up (all three transmission
+interventions) and the seed are fitted, with the same priors and likelihood,
+without the known-contact term (no provincial value is published).
 
 | | Nord-Kivu | Haut-Uélé |
 |---|---|---|
 | Population | 8,750,157 | 3,261,414 |
 | Start; interventions from | 14 May; 15 May 2026 | 15 June; 12 July 2026 |
-| Seed | 36 people | 30 people |
-| Community control effectiveness; `community_ramp_days` | 44.6%; 121 d | 54.7%; 29 d |
+| Seed | 29 people | 27 people |
+| Community control effectiveness; `community_ramp_days` | 49.7% (44.3–56.5); 113 d (95–132) | 54.7% (52.3–57.4); 24 d (15–38) |
 | `tracing_follow_up` (INSP mean) | 77% | 85% |
-| `delta_target` (reported confirmed CFR) | 35.4% (55.6%) | 24.1% (42.5%) |
+| `delta_target` (reported confirmed CFR) | 36.3% (55.6%) | 23.6% (42.5%) |
 | Data used for the fit | to 25 October | to 1 December |
-| Rc | 1.08 | 0.88 |
-| November confirmed cases, model / reported | 870 / 853 | 90 / 116 |
+| Rc (95% CrI) | 1.06 (0.94–1.16) | 0.93 (0.89–0.97) |
+| Confirmed cases 1–29 November, model / reported | 793 / 853 | 98 / 116 |
 
-Nord-Kivu is reproduced out of sample and is still growing. Haut-Uélé is not:
-its cases have stayed flat at 21–35 per week since September (Rc ≈ 1), which one
-population with one scale-up cannot do after its August peak. The fit to 25
-October predicted 66 November cases against 116, so its values come from a fit
-to all data, which is still 22% too low.
+Nord-Kivu is reproduced out of sample (1 December within 2%) and is probably
+still growing (Rc > 1 in 88% of draws). Haut-Uélé only in part: its cases have
+stayed flat at 21–35 per week since September (Rc ≈ 1), which one population
+with one scale-up cannot do after its August peak. The fit to 25 October gets
+1 December within 1% but November at 83 cases against 116, so its values come
+from a fit to all data, still 16% low in November; its scale-up interval
+reaches the prior's lower bound of 14 days.
 
 ## Assumptions and limitations
 
@@ -464,8 +485,11 @@ to all data, which is still 22% too low.
   borrow from West Africa, so growth rates convert to higher R0 here.
 - **Deterministic:** no fadeout or outbreak-size distribution.
 - **Not a forecast:** the route split is assumed, and the community reduction
-  and listing completeness are calibrated rather than measured. For another
-  zone, refit the β scale and the community reduction to its incidence.
+  and listing completeness are calibrated rather than measured. The fit
+  treats the intervals between reports as independent, so its intervals are
+  probably somewhat narrow. For another zone, refit the β scale and the
+  community reduction to its incidence (the fitting code is kept with the
+  model documentation).
 
 ## Known edge cases
 
@@ -488,7 +512,7 @@ to all data, which is still 22% too low.
   end threshold.
 - **An intervention with only an end date or end threshold never starts,**
   silently, as in the framework. If community control had only an end date,
-  the shipped run would give 1.91 million confirmed cases instead of 10,273.
+  the shipped run would give 2.07 million confirmed cases instead of 9,884.
 
 ## Differences from the source model
 
@@ -520,6 +544,7 @@ range). Everything else is his.
 | 2026-12-01 | Contacts listed after onset get their own chain (E_L, I_L) and join the traced chain when found. Recalibrated: c 36.2% → 24.6%, R0 2.03; Rc unchanged at 0.831. |
 | 2026-12-02 | On/off switches for tracing and case finding (replaced the next day). |
 | 2026-12-03 | Finding rate depends on the kind of source (c → 24.1%). Tracing and case finding scheduled by their own entries in the Interventions panel (switches and day fields removed; thresholds work; deleting the transmission interventions no longer switches tracing off). `Confirmed` and `ConfirmedDeaths` counted on the day of confirmation (no time shift; confirmed deaths can no longer exceed deaths). Review before integration: out-of-sample check, Nord-Kivu and Haut-Uélé, documentation restructured and corrected. "Isolation" renamed "treatment centre (ETC)" / "admission" throughout, and the parameter `s_iso` renamed `s_etc` (update existing configs). No change to the shipped results. |
+| 2026-12-04 | Bayesian recalibration to Ituri (negative-binomial likelihood on confirmed cases and deaths between reports, 31 May – 25 Oct 2026, and the known-contact share; NUTS). Defaults are the posterior draw nearest the marginal medians, and every calibrated range is now the 95% credible interval: R0 2.03 → 2.16, community reduction 58.4% → 60.9%, `c` 24.1% → 26.8%, `cfr_or_day` 1.07 → 1.09, scale-up 95 → 83 d, seed 345 → 329. Rc 0.831 → 0.837. |
 
 First version: there is no earlier folder name or `disease_type`, and the model
 has not yet been published on the platform. Before first submission (20 October
