@@ -90,7 +90,7 @@ def _routing(theta, Dh, Di, Dd, delta, delta_comm=None, *, s_etc):
       case admitted after Dh days, 29%; it needs delta2 = 0.246);
     * ``delta1`` weights the death exit from I so that cases never admitted die
       at ``delta_comm``. The user does not enter this one: it is derived from
-      delta_target by ``_cfr_at_delay`` (34.9%; it needs delta1 = 0.329).
+      delta_target by ``_cfr_at_delay`` (36.6%; it needs delta1 = 0.346).
 
     The user sets theta, delta_target and the three durations; theta1, delta1
     and delta2 are internal (Legrand Table 2 caption). Returns flow RATES (per day)
@@ -103,7 +103,7 @@ def _routing(theta, Dh, Di, Dd, delta, delta_comm=None, *, s_etc):
     delta_target by one rule, ``_cfr_at_delay``: the odds of death rise by
     ``cfr_or_day`` for each extra day without admission. So ``delta`` equals
     delta_target when admission comes after the entered Dh, is lower when it
-    comes sooner (traced cases 25.9%, or case finding), and ``delta_comm`` is
+    comes sooner (traced cases 25.1%, or case finding), and ``delta_comm`` is
     higher. Left out, ``delta_comm`` equals ``delta``, which is
     Legrand's single-CFR assumption. ``cfr_overall`` is returned as the realised
     CFR of the chain, which equals ``delta`` only when the two arms agree.
@@ -273,9 +273,9 @@ def _cfr_at_delay(delta, or_per_day, days_unadmitted, ref_days):
     # stay finite (delta = 100% would divide by zero). No effect on real values.
     de = jnp.clip(delta, 1e-6, 1.0 - 1e-6)
     # CFR -> odds, then x OR once per day of difference from the reference wait.
-    # Defaults (delta 0.29, odds 0.408, OR 1.07, reference 7.0 d):
-    #   traced, admitted at 4.7 d:   x 1.07^(4.7 - 7) = x 0.856 -> 25.9%
-    #   never admitted, until 11 d:  x 1.07^(11 - 7)  = x 1.311 -> 34.9%
+    # Defaults (delta 0.29, odds 0.408, OR 1.09, reference 7.0 d):
+    #   traced, admitted at 4.7 d:   x 1.09^(4.7 - 7) = x 0.820 -> 25.1%
+    #   never admitted, until 11 d:  x 1.09^(11 - 7)  = x 1.412 -> 36.6%
     odds = de / (1.0 - de) * jnp.power(or_per_day, days_unadmitted - ref_days)
     return odds / (1.0 + odds)  # odds -> CFR
 
@@ -450,7 +450,7 @@ class EbolaSeihfrTracingLaiModel(Model):
             authors=[
                 # Legrand et al. are credited in the citations, the label and the
                 # description, not as authors of this extension.
-                {"name": "Yingsi Lai", "affiliation": "WHO Hub for Pandemic and Epidemic Intelligence"},
+                {"name": "Yingsi Lai"},
             ],
             license="Apache-2.0",
             citations=[
@@ -530,7 +530,7 @@ class EbolaSeihfrTracingLaiModel(Model):
             not_for=(
                 "Forecasting. The route split of R0 is an assumption, and the community "
                 "reduction and contact-listing completeness are calibrated to Ituri's "
-                "plateau R and to the known-contact share rather than estimated. "
+                "case and death curve and to the known-contact share, not measured. "
                 "A quarantine-based "
                 "response. Listed contacts who are not infected are not removed from the "
                 "mixing pool, so for a programme that quarantines contacts (Kenya 2026, "
@@ -578,35 +578,34 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "in this model. Contact follow-up of 86% is Ituri's own measured rate "
                 "averaged over the fitted period, but it rose through it (78% mid-July, "
                 "88% late August, 93% late October) and the model holds it constant; other "
-                "provinces ran 73-99% on the same day. The odds ratio of death per day "
-                "without admission (cfr_or_day) is fitted to the same two severity "
-                "indicators it is then compared with, so that agreement is a consistency "
-                "check, not independent validation."
+                "provinces ran 73-99% on the same day. The Bayesian fit treats "
+                "the intervals between situation reports as independent, so its credible "
+                "intervals are probably somewhat narrow."
             ),
             validation=(
                 "Reproduces Legrand et al. (2007) Table 4 with his own parameters: Kikwit "
                 "R0 = 2.69 (community 0.50, hospital 0.42, burial 1.77) and Gulu R0 = 2.67 "
                 "(2.60, 0.007, 0.07), checked in tests against an independently written "
                 "implementation of his Table 2 transitions. With the tracing chains included "
-                "(16% of confirmed cases), two 2026 severity indicators are matched: "
-                "community share of confirmed deaths 0.620 (reported 0.621) and "
-                "confirmed-case CFR 0.486 (0.486). One fitted number does both: the odds "
-                "of death rise 1.07x per day without admission (cfr_or_day), inside the "
-                "range of Rosello et al. (1.11), which gives traced cases a CFR of 25.9% "
-                "and never-admitted cases 34.9% against 29% for a case admitted at Dh. The "
-                "CFR of admitted cases, 0.284, sits inside the 0.264-0.331 bracket from "
-                "the published counts. External checks: confirmed-ever-admitted 0.650 "
-                "falls inside the measured 0.556-0.698 bracket, the no-recorded-outcome "
-                "share 0.049 stays under its "
-                "0.1425 ceiling, and ascertainment 0.46 sits in the 0.41-0.50 "
-                "independently inferred by epiforecasts. Two regimes of Ituri's own curve "
-                "pin the two free quantities separately: the 15 Jun - 25 Jul 2026 climb "
-                "gives R = 1.81 with safe burial, treatment-centre IPC and tracing already "
-                "running, which inverts to R0 = 2.03 (bounded 1.81-2.03), and the 1 Aug - "
-                "25 Oct plateau gives R = 0.83, which the default Rc of 0.831 reproduces "
-                "at r = -0.0095/day. Out of sample (data after 25 October set no "
-                "parameter), cumulative confirmed cases on 3, 17 and 24 November and "
-                "1 December 2026 are within 1% of the reports. The province was chosen over "
+                "(18% of confirmed cases), the 2026 severity indicators are matched: "
+                "community share of confirmed deaths 0.627 (reported 0.621) and "
+                "confirmed-case CFR 0.488 (0.486). The odds of death rise 1.09x per day "
+                "without admission (cfr_or_day; prior Rosello et al. 1.11), which gives "
+                "traced cases a CFR of 25.1% and never-admitted cases 36.6% against 29% "
+                "for a case admitted at Dh. The CFR of admitted cases, 0.281, sits inside "
+                "the 0.264-0.331 bracket from the published counts. External checks: "
+                "confirmed-ever-admitted 0.647 falls inside the measured 0.556-0.698 "
+                "bracket, the no-recorded-outcome share 0.046 stays under its 0.1425 "
+                "ceiling, and ascertainment 0.47 sits in the 0.41-0.50 independently "
+                "inferred by epiforecasts. R0, the community reduction, listing "
+                "completeness, cfr_or_day, the seed and the scale-up period are "
+                "calibrated jointly (Bayesian, NUTS) to Ituri's confirmed cases and deaths "
+                "between situation reports, 31 May - 25 Oct 2026, and to the known-contact "
+                "share: R0 2.16 (95% credible interval 1.88-2.55) and Rc 0.837 "
+                "(0.79-0.88), against R = 0.83 read from the 1 Aug - 25 Oct plateau. Out "
+                "of sample (data after 25 October set no parameter), cumulative confirmed "
+                "cases on 3, 17 and 24 November and 1 December 2026 are within 3.4% of the "
+                "reports and confirmed deaths within 1%. The province was chosen over "
                 "the national curve "
                 "because the national series superimposes eight provinces and inverts to "
                 "only 1.56. No single run reproduces the whole 2026 trajectory and the "
@@ -685,7 +684,7 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "and general health facilities, private clinics and traditional healers before "
                 "diagnosis."
             ),
-            value_type=ValueType.RATE, default=0.1651, default_min=0.1465, default_max=0.3012,
+            value_type=ValueType.RATE, default=0.176, default_min=0.1532, default_max=0.2078,
             min_value=0.0, max_value=5.0, unit="per day",
         )
         schema.add_parameter(
@@ -696,7 +695,7 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "effectiveness) x betaI. At 0 the Treatment-Centre Infection Control intervention "
                 "has no effect."
             ),
-            value_type=ValueType.RATE, default=0.0249, default_min=0.0, default_max=0.0498,
+            value_type=ValueType.RATE, default=0.0265, default_min=0.0231, default_max=0.0313,
             min_value=0.0, max_value=5.0, unit="per day",
         )
         schema.add_parameter(
@@ -706,7 +705,7 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "before any safe burial: safe burial is applied separately, by the Safe Burial "
                 "intervention for community deaths and by s_etc for deaths in treatment centres."
             ),
-            value_type=ValueType.RATE, default=0.5307, default_min=0.4710, default_max=0.9681,
+            value_type=ValueType.RATE, default=0.5388, default_min=0.4689, default_max=0.636,
             min_value=0.0, max_value=5.0, unit="per day",
         )
 
@@ -808,7 +807,7 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "sooner, and for any case once case finding shortens the delay; higher for cases "
                 "never admitted. 1.0 gives every case the same CFR (Legrand)."
             ),
-            value_type=ValueType.FLOAT, default=1.07, default_min=1.0, default_max=1.21,
+            value_type=ValueType.FLOAT, default=1.09, default_min=1.01, default_max=1.16,
             min_value=1.0, max_value=2.0, unit="odds ratio per day",
         )
         schema.add_parameter(
@@ -865,7 +864,7 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "Share of a detected case's contacts who are put on the contact list. Only "
                 "detected cases have their contacts listed."
             ),
-            value_type=ValueType.PERCENTAGE, default=24.1, default_min=16.0, default_max=32.0,
+            value_type=ValueType.PERCENTAGE, default=26.8, default_min=18.6, default_max=36.0,
             min_value=0.0, max_value=100.0, unit="%",
         )
         schema.add_parameter(
@@ -901,11 +900,11 @@ class EbolaSeihfrTracingLaiModel(Model):
             ("tracing", "Contact Tracing", "contact tracing", 7.0, 3.0, 21.0, 1.0, 60.0),
             ("case_finding", "Case Finding", "active case finding", 7.0, 3.0, 21.0, 1.0, 60.0),
             ("community", "Community", "community transmission control",
-             95.0, 70.0, 120.0, 0.0, 180.0),
+             83.0, 74.0, 95.0, 0.0, 180.0),
             ("hospital", "Treatment-Centre", "treatment-centre infection control",
-             95.0, 70.0, 120.0, 0.0, 180.0),
+             83.0, 74.0, 95.0, 0.0, 180.0),
             ("funeral", "Safe-Burial", "safe and dignified burial",
-             95.0, 70.0, 120.0, 0.0, 180.0),
+             83.0, 74.0, 95.0, 0.0, 180.0),
         ):
             schema.add_parameter(
                 name=f"{_iid}_ramp_days",
@@ -937,7 +936,7 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "measures reach; EFFECTIVENESS is the share of their community "
                 "transmission prevented. Only the product matters."
             ),
-            target_rates=[], adherence=100.0, transmission_reduction=58.4,
+            target_rates=[], adherence=100.0, transmission_reduction=60.9,
         )
         schema.add_intervention(
             id="hospital_intervention", label="Treatment-Centre Infection Control",
@@ -1510,7 +1509,7 @@ class EbolaSeihfrTracingLaiModel(Model):
 
         NOTE ON ``Rc``: this helper applies no intervention of its own. Called
         with no arguments it returns the UNMITIGATED number in the ``Rc`` key -
-        2.03 at the defaults, i.e. R0, not the post-intervention 0.83. To get
+        2.16 at the defaults, i.e. R0, not the post-intervention 0.84. To get
         the controlled number, pass the reduced coefficients and the two tracing
         fields explicitly::
 
