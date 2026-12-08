@@ -478,7 +478,7 @@ class EbolaSeihfrTracingLaiModel(Model):
             model_type=(
                 "Compartmental (deterministic SEIHFR with parallel contact-tracing chains)"
             ),
-            diseases=["Ebola virus disease"],
+            diseases=["Ebola disease"],
             transmission_routes=[
                 "Direct contact in the community (incl. health facilities before diagnosis)",
                 "Treatment centre (ETC)",
