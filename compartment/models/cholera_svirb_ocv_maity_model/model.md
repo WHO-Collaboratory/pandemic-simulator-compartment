@@ -7,39 +7,68 @@ Infected people shed *V. cholerae* into the water (B). Susceptibles are infected
 ways: from contaminated water (environment-to-human, saturating in B) and from other
 infected people (human-to-human).
 
-**What comes from the paper:** the SVIRB-with-water structure (Eq. 1), all parameter values
-(Tables 1–2, including the wave-1 fitted β_e, β_h, ρ and ν), and its controls: treatment,
-sanitation and bacteria removal, constant from day 0 in the paper.
+### Compartment structure
+
+Two parallel chains, unvaccinated (S → I → R) and vaccinated (V → VI → VR), plus the
+bacteria in the water (B). Both infective compartments shed into B, and infection of S
+and V comes from the water and from infected people. The OCV campaign moves people from
+S to V and from R to VR.
+
+```
+               infection λ
+             ┌──────────────────────────► ┌───────┐    recovery r     ┌───────┐
+             │               ▲            │  I *  │ ────────────────► │   R   │
+             │               ╎ contact    └┬──────┘                   └───────┘
+             │               ├╌╌╌╌╌╌╌╌╌╌╌╌╌┘  │ sheds ξ                   │
+         ┌───────┐           ╎                ▼                           │ OCV doses
+ μN ──►  │   S   │           ╎ water     ┌─────────┐                      │ u·R/(S+R)
+         └───────┘           ├╌╌╌╌╌╌╌╌╌╌╌│    B    │ ──► decay δ,         │
+   OCV     │   ▲             ╎           └─────────┘    removal ν         │
+   doses   │   │ waning α    ╎                ▲                           │
+ u·S/(S+R) │   │             ╎ contact        │ sheds ξ                   │
+  + φS     ▼   │             ├╌╌╌╌╌╌╌╌╌╌╌╌╌┐  │                           ▼
+         ┌───────┐           ▼            ┌┴──────┐    recovery r     ┌───────┐
+         │   V   │ ─────────────────────► │  VI * │ ────────────────► │   VR  │
+         └───────┘  infection σλ          └───────┘                   └───────┘
+
+ ╌╌ what drives infection (both arrows): the water route, β_e·B/(k + B), and contact with
+    the infective, β_h·(I + VI)/N; vaccinated people are infected at σ times the rate
+ * infective: sheds V. cholerae into the water (B) and infects by contact
+ λ = (1 − ρ_e)·β_e·B/(k + B) + (1 − ρ_h)·β_h·(I + VI)/N;   σ = 1 − vaccine efficacy
+ Not drawn: waning immunity R ──► S and VR ──► S (rate ω); natural deaths (rate μ)
+ from every human compartment, balanced by births μN into S
+```
+
+**What comes from the paper:** the SVIRB-with-water structure (Eq. 1); the Table 1 values;
+the bacteria removal rate ν (Table 2, read per week); the split of transmission between
+the two routes (Table 2's R_e and R_h, used as a prior in the calibration); and its controls: treatment, sanitation and
+bacteria removal.
 
 **What was added here (not in the paper):**
-- **The reactive OCV campaign.** The paper models vaccination only as a constant rate
-  φ = 0.05/day from day 0; it does not model the January 2018 campaign. The dated campaign
-  (doses per day shared between S and R, two modes by dates or by daily speed, the
-  7-day time to protection) and the VI and VR compartments it needs were added for this
-  model, following Pasetto 2018, Lee 2020, Azman 2015 and Chao 2011, with the campaign's
-  dates and doses from WHO AFRO (2018).
-- Each of the paper's controls as a separate, dated intervention, with sanitation split
-  into a water route and a contact route.
-- In the preset, the paper's sanitation (ρ = 16% on both routes) acts from 28 Dec 2017,
-  the documented strengthening of the response, instead of from day 0 (see
-  [Sanitation from 28 December](#sanitation-from-28-december-preset)).
-- The per-week reading of the fitted rates, the fitted N and I(0), and the balanced B(0).
+- **The reactive OCV campaign** (target coverage over a number of days, doses shared
+  between S and R, 7-day time to protection) and the VI and VR compartments it needs. The
+  paper models vaccination only as a constant rate φ = 0.05/day from day 0.
+- Each control as a separate intervention, switched on by date or by threshold, with
+  sanitation split into a water route and a contact route.
+- **Contact and shedding written per share of the population** (β_h and ξ multiply the
+  share infectious, (I + VI)/N), so the same values give the same epidemic in proportion in
+  any population. At Lusaka district's N this is exactly the paper's form.
+- **A Bayesian calibration** of β_e, β_h, the sanitation effectiveness and the starting
+  cases to Lusaka's first wave, with the population fixed at Lusaka district's
+  (`evidence.md`).
 
-The full list is in [Differences from the source paper](#differences-from-the-source-paper).
-With φ = 0.05, no OCV campaign, ρ_e = ρ_h and the paper's controls over the whole run, the
-model is exactly the paper's Eq. 1.
+With φ = 0.05, no OCV campaign, equal sanitation on both routes and the paper's controls
+over the whole run, the model is exactly the paper's Eq. 1.
 
-**What it is for:** comparing reactive OCV campaigns (earlier, faster, wider) against a
-background of water, hygiene and treatment measures, with the paper's transmission values,
-in a single, well-mixed urban population. Deterministic ODEs; one or several independent
-admin zones. **Not for estimating the cases averted by the 2018 Lusaka campaign:** how much
-of the January 2018 decline the campaign explains depends on when, and by how much,
-sanitation was strengthened, which the data cannot tell apart (about 560 to 1,440 cases
-averted under the settings in [Sensitivity](#sensitivity-timing-of-sanitation)).
+**What it is for:** comparing reactive OCV campaigns (earlier, wider, faster, or started
+when prevalence reaches a threshold) against a background of water, hygiene, bacteria
+removal and treatment, in a single well-mixed urban population. Deterministic ODEs; one or
+several independent admin zones. **Not for estimating the cases averted by the 2018
+campaign**, which depends on the assumed timing of the sanitation step.
 
-Preset: **Lusaka, first wave**, run from 22 Oct 2017 to 4 Feb 2018 (day 0 = 22 Oct 2017),
-compared with 15 weeks of reported cases (Sunday–Saturday weeks ending 28 Oct 2017 …
-3 Feb 2018; see [Data](#data)).
+Preset: **Lusaka district, first wave**, 22 Oct 2017 – 4 Feb 2018 (day 0 = Sunday
+22 Oct 2017), compared with 15 weekly counts (Sunday–Saturday weeks ending 28 Oct 2017 …
+3 Feb 2018).
 
 ## Compartments
 | Compartment | Meaning | Unit |
@@ -54,109 +83,166 @@ compared with 15 weeks of reported cases (Sunday–Saturday weeks ending 28 Oct 
 
 N = S + V + I + VI + R + VR is constant (births = natural deaths; no cholera deaths).
 I + VI is the paper's I, and R + VR is the paper's R. All flows are written by hand in
-`equation()`: the force of infection has two routes and the OCV doses depend on S/(S+R),
-which a single transmission edge cannot express. The transmission parameters only provide
-the rates and the arrows in the platform's diagram.
+`equation()`. Thirteen internal compartments hold the threshold switches (a latch and a
+strength for each of the five interventions) and the calendar of a threshold-started OCV
+campaign (see [Interventions](#interventions)). They end in `_total`, so the framework
+does not deliver them as series or count them in N, but they do appear in the model
+artifact's list of compartments. They are not people.
 
 ## Equations
-λ = (1 − ρ_e)·β_e·B/(k + B) + (1 − ρ_h)·β_h·(I + VI)
+λ = (1 − ρ_e)·β_e·B/(k + B) + (1 − ρ_h)·β_h·(I + VI)/N
 
-- dS/dt = μN − λS − φS − u(t − T_p)·S/(S+R) + αV + ω(R + VR) − μS
-- dV/dt = φS + u(t − T_p)·S/(S+R) − σλV − (α + μ)V
-- dI/dt = λS − (τ + γ + μ)I
-- dVI/dt = σλV − (τ + γ + μ)VI
-- dR/dt = (τ + γ)I − u(t − T_p)·R/(S+R) − (ω + μ)R
-- dVR/dt = (τ + γ)VI + u(t − T_p)·R/(S+R) − (ω + μ)VR
-- dB/dt = ξ(I + VI) − (δ + ν)B
+- dS/dt = μN − λS − φS − u(t)·S/(S+R) + αV + ω(R + VR) − μS
+- dV/dt = φS + u(t)·S/(S+R) − σλV − (α + μ)V
+- dI/dt = λS − (r + μ)I
+- dVI/dt = σλV − (r + μ)VI
+- dR/dt = r·I − u(t)·R/(S+R) − (ω + μ)R
+- dVR/dt = r·VI + u(t)·R/(S+R) − (ω + μ)VR
+- dB/dt = ξ(I + VI)/N − (δ + ν)B
 
-σ = 1 − vaccine efficacy. u(t) is the number of OCV doses given on day t and T_p the time
-to protection (7 days), so u(t − T_p) is the doses taking effect on day t; the S/R split
-uses S and R at that time. ρ_e, ρ_h, ν, τ and u are set by the interventions below. With
-φ = 0.05, no OCV campaign, ρ_e = ρ_h and the paper's controls over the whole run, the model
-is exactly the paper's Eq. 1.
+σ = 1 − vaccine efficacy. u(t) is the number of OCV doses taking effect on day t (given
+"time to protection" days earlier); the S/R split uses S and R at that time. ρ_e, ρ_h, ν
+and u are 0 while their interventions are off.
+
+**Treatment: a share of cases (weighted exits).** r is the rate of leaving I (or VI). While
+Treatment is off, r = γ. While it is on, a share p of cases is treated after 1/τ days on
+average and the rest recover naturally after 1/γ days. The exits are weighted as in the
+Ebola SEIHFR model (Legrand et al. 2007): r = τ·θ₁ + γ·(1 − θ₁), with θ₁ = p·γ / (p·γ +
+(1 − p)·τ), so that exactly p of cases end through treatment and a case is infectious for
+p/τ + (1 − p)/γ days on average (3.2 days at the defaults, p = 90%, 3 and 5 days). The paper
+instead adds τ to every case's exit rate (τ + γ), which treats everyone, after 1.9 days on
+average.
+
+**Per share of the population.** β_h and ξ multiply the share infectious, (I + VI)/N,
+not the number. β_e and β_h keep their meaning: β_e is the maximum infection rate from the
+water (per day), β_h the infection rate of a susceptible if everyone were infectious (per
+day), ξ the shedding if everyone were infectious. In the paper's form β_h·(I + VI) and
+ξ·(I + VI), so here β_h = the paper's β_h × N and ξ = the paper's ξ × N; at Lusaka
+district's N (2,009,529) the two forms are identical. This is the usual frequency-dependent
+(standard incidence) form, in which β_h is the effective contacts per person per day
+(Hethcote 2000; Keeling & Rohani 2008), as in cholera models fitted to outbreaks (Tien &
+Earn 2010; Eisenberg et al. 2013); the paper's mass-action form is also used in cholera fits
+(Mukandavire et al. 2011).
+
+**Configurations saved before December 2026.** Earlier versions (on main up to commit
+ec21081) used the paper's per-person ξ and β_h and set the vaccine efficacy as a disease
+parameter. Such a configuration runs, but gives almost no cases, and its vaccine efficacy is
+ignored (the framework drops the unknown field before the model sees it, so this cannot be
+flagged). The model logs a warning when ξ < 10⁴ or β_h < 10⁻³; it does not convert the
+values, because N differs between zones. Re-enter ξ and
+β_h on the new scale and the efficacy as the OCV campaign's Transmission Reduction. A φ
+saved on the old susceptible → vaccinated arrow is used only if that arrow kept its
+`PHI` field configuration (the framework maps it to `transmission_dict` through it).
+
+**R0 (an output, not an input).** Without sanitation and with the run's treatment and
+removal, R0 = R_e + R_h, with R_h = β_h/(r + μ) and R_e = β_e·ξ/(k·(δ + ν)·(r + μ)). At
+the defaults (treatment on: 90% of cases after 3 days; removal ν) R0 = 1.41 (R_e 0.84,
+R_h 0.57); with treatment or removal off or slower it is higher.
 
 ## Parameters
-All defaults are the values of `define_parameters()` and the preset, except the zone
-fields, where the preset's value is given (the framework's own default for starting cases
-is 0.05% of the zone population). Range = the uncertainty range used in uncertainty runs
-(`default_min`–`default_max`; see [Uncertainty runs](#uncertainty-runs)); "—" = not varied.
+Defaults are the values of `define_parameters()` and of the preset. Range = the
+uncertainty range used in uncertainty runs (`default_min`–`default_max`); "—" = not
+varied. "Calibrated" = posterior median, range = 95% credible interval (`evidence.md`).
 
-| Parameter | Symbol | Default | Range | Meaning | Reference |
+| Parameter | Symbol | Default | Range | Meaning | Source |
 |---|---|---|---|---|---|
-| `beta_e` | β_e | 0.0082857 per day (paper 0.058, read per week) | 0.0074–0.0102 | Environment-to-human transmission rate (maximum, B ≫ k) | Maity 2023, Table 2 (fitted; 95% CI ÷ 7, rounded outward) |
-| `beta_h` (S → I arrow) | β_h | 2.0×10⁻⁷ per person per day (paper 1.4×10⁻⁶, read per week) | 1.82–2.15×10⁻⁷ | Human-to-human transmission rate per infected person (I + VI) | Maity 2023, Table 2 (fitted; 95% CI ÷ 7, rounded outward) |
-| `nu` | ν | 0.257143 per day (paper 1.8, read per week) | 0.23–0.3 | Removal of bacteria from water while the bacteria-removal intervention is on | Maity 2023, Table 2 (fitted; 95% CI 1.6–2.1 ÷ 7 = 0.229–0.3, rounded to 0.23–0.3) |
-| `treatment_days` | 1/τ | 3 days | 2.5–3.75 | Time to treatment; treated people stop being infectious | Maity 2023, Table 1 (Miller Neilan 2010); range = τ ± 20%, as in the paper's sensitivity analysis |
-| `gamma` (I → R arrow) | 1/γ | 5 days | — | Natural recovery period (also VI → VR) | Maity 2023, Table 1 |
-| `omega` (R → S arrow) | 1/ω | 730 days (2 years) | — | Duration of natural immunity (R and VR → S) | Maity 2023, Table 1 |
-| `phi` (S → V arrow) | φ | 0 per day | — | Constant background vaccination of S. Paper: 0.05/day; 0 here because the OCV campaign replaces it | Maity 2023, Table 1 (Miller Neilan 2010; Sardar 2013) |
-| `xi` | ξ | 10 cells/mL/day per person | — | Shedding of *V. cholerae* by each infected person (I and VI) | Maity 2023, Table 1 |
-| `bacteria_lifetime` | 1/δ | 30 days | — | Natural lifetime of *V. cholerae* in water | Maity 2023, Table 1 |
-| `half_saturation` | k | 10⁶ cells/mL | — | Concentration giving half the maximum infection risk | Maity 2023, Table 1 (Mukandavire 2011; Hartley 2006; Posny 2015) |
-| `life_expectancy` | 1/μ | 43.5 years | — | Life expectancy (births = deaths) | Maity 2023, Table 1 |
-| `vaccine_efficacy` | 1 − σ | 67 % | — | OCV vaccine: efficacy (leaky) | Maity 2023, Table 1. Lusaka 2016, one dose: 88.9% (95% CI 42.7–97.8, matched case-control; Ferreras 2020) |
-| `time_to_protection` | — | 7 days | — | OCV vaccine: days from a dose until protection | Assumption, following Pasetto 2018 ("immunity one week after administration"); other studies differ (see the Delay note) |
-| `alpha` (V → S arrow) | 1/α | 912.5 days (2.5 years) | — | OCV vaccine: duration of protection | Maity 2023, Table 1 |
-| `infected_population` (zone) | I(0) | Preset 0.00025535 % (framework default 0.05 %) | — | Infected at the start, % of the zone population (preset: 3.4 people) | Fitted here (not reported in the paper) |
-| `vaccinated_population` (zone) | V(0) | 0 % | — | Share of the non-infected population in V at the start: V(0) = share × (N − I(0)) | Assumption: no vaccination before the outbreak |
-| `initial_water_mode` (zone) | — | Balanced with starting cases | — | How B(0) is set in the zone (dropdown): "Balanced with starting cases" = computed, ξ·I(0)/(δ + ν); "As entered" = the concentration field below | See Initial conditions |
-| `bacteria_concentration` (zone) | B(0) | 0 cells/mL | — | *V. cholerae* in water at the start; used only with "As entered" | Entered by the user (e.g. 0 = clean water) |
+| `beta_e` | β_e | 0.0038086 per day | 0.00332–0.0043 | Maximum infection rate from contaminated water | Fitted by Bayesian MCMC (NUTS) to the 15 weekly counts, with the split between the routes from Maity Table 2 as a prior; posterior median, range = 95% CrI |
+| `beta_h` (S → I arrow) | β_h | 0.1772 per day | 0.152–0.204 | Infection rate of a susceptible if everyone were infectious; multiplied by (I + VI)/N | Fitted with β_e (same calibration) |
+| `treatment_days` | 1/τ | 3 days | 2.5–3.75 | Treatment: time from onset to treatment for treated cases, while Treatment is on | Maity Table 1 (Miller Neilan 2010); range τ ± 20% |
+| `treatment_share` | p | 90 % | 80–99 % | Treatment: share of cases treated, while Treatment is on; the rest recover naturally (weighted exits, see [Equations](#equations)) | No direct estimate for Lusaka. Reported cases were nearly all treated: 58 of 5,414 suspected cases died in the community (MMWR 2018;67:556); in Zambia 2023–24, 99% of cases reaching care were admitted (Tembo et al. 2025, PLoS One). Assumption: 90% (80–99%) |
+| `nu` | ν | 0.257143 per day | 0.23–0.3 | Bacteria removal: removal rate, while Bacteria removal is on | Maity Table 2: 1.8 (95% CI 1.6–2.1) read per week, ÷ 7 |
+| `ocv_days` | — | 10 days | — | OCV campaign: duration if started by threshold (or with no end date); set it to the planned length | WHO AFRO sitrep No. 114 (10 days, closed 20 Jan) |
+| OCV campaign's Transmission Reduction | 1 − σ | 67 % | — | OCV vaccine: efficacy (leaky); entered in the OCV campaign's Transmission Reduction field, 67% when no campaign is in the run | Maity Table 1, as in the original model. An alternative can be 88.9% (95% CI 42.7–97.8, one dose, Lusaka 2016) from Ferreras 2020. |
+| `time_to_protection` | — | 7 days | — | OCV vaccine: days from a dose to protection | Pasetto 2018 |
+| `alpha` (V → S arrow) | 1/α | 912.5 days | — | OCV vaccine: duration of protection | Maity Table 1 |
+| `gamma` (I → R arrow) | 1/γ | 5 days | — | Natural recovery period (also VI → VR) | Maity Table 1 |
+| `omega` (R → S arrow) | 1/ω | 730 days | — | Duration of natural immunity | Maity Table 1 |
+| `phi` | φ | 0 per day | — | Routine (ongoing) vaccination only, 0 = none; a disease parameter, not an S → V arrow (paper 0.05; replaced by the campaign). Not the only way from S to V: the OCV campaign intervention and the zone field "Initially vaccinated" also vaccinate | Maity Table 1 |
+| `xi` | ξ | 2.009529×10⁷ cells/mL/day | — | Shedding if everyone were infectious; multiplied by (I + VI)/N | Maity Table 1 (10 per person) × N |
+| `bacteria_lifetime` | 1/δ | 30 days | — | Natural lifetime of *V. cholerae* in water | Maity Table 1 |
+| `half_saturation` | k | 10⁶ cells/mL | — | Concentration giving half the maximum risk | Maity Table 1 |
+| `life_expectancy` | 1/μ | 43.5 years | — | Sets births = deaths | Maity Table 1 |
+| `infected_population` (zone) | I(0) | Preset 0.00009934 % (2.0 people) | — | Starting cases | Calibrated |
+| `vaccinated_population` (zone) | V(0) | 0 % | — | Share of the non-infected protected at the start | Assumption |
+| `initial_bacteria_level` (zone) | — | 1 | — | B(0) as a multiplier: 1 = the amount the starting cases would keep in the water, 0 = clean water | See [Initial conditions](#initial-conditions) |
+| `initial_bacteria_cells` (zone) | — | 0 (not used) | cells/mL | B(0) as a concentration, if known; above 0 it is used instead of the multiplier | Users' own value (e.g. water testing) |
+| Zone population | N | Preset 2,009,529 | — | Population at risk | Lusaka district, 22 Oct 2017, interpolated between the 2010 and 2022 censuses |
 
-The three "OCV vaccine" parameters describe the vaccine and are set together when another
-vaccine is modelled. They are model parameters rather than fields of the OCV intervention:
-the intervention form only has the framework's generic fields, and the framework reads its
-threshold fields as prevalence thresholds when it builds the platform's intervention
-timeline, so storing the vaccine there would show the campaign as switched off on its
-first day.
+The schema's parameter descriptions are kept short and carry no values; the values and
+their sources are here and in `evidence.md`.
 
-**The three fitted rates are read per week and entered per day** (Table 2 value ÷ 7), so
-every rate in the model is per day and no unit conversion is hidden in the code. The
-per-week reading is ours, as Table 1 prints
-"day⁻¹" for β_e, β_h and ν. Two checks support it:
-- **ν:** the ratio R_e/R_h of the paper's Eq. 3, ξβ_e/((δ + ν)kβ_h), does not depend on N
-  or the initial state. A common unit factor on β_e and β_h cancels, so the ratio fixes
-  only ν's unit: with ν read per week it is 1.43 (Table 2: 1.48); read per day, 0.23.
-- **β_e and β_h:** the case data cannot decide their unit. Both enter as β·N, so N
-  absorbs a factor of 7: read per day, with N and I(0) refitted and the same 98.5%
-  coverage, the model fits the data as well (RMSE 80.3, against 81.3 with the per-week
-  reading), but only with N ≈ 193,000.
-  That is fewer than the 1,319,276 people vaccinated in round 1 and the 1,205,915 target
-  population (WHO AFRO, 2 Feb 2018), so the per-day reading is not consistent with the
-  campaign. **The paper's own R0 points the other way:** it is computed with φ = 0.05 at
-  the disease-free state and an N the paper does not report, and reproducing it needs
-  N ≈ 3.9 M with the per-week reading of β_e and β_h, more than the population of Lusaka
-  province, but only ≈ 0.56 M with the per-day one.
+**Units.** All rates are per day. ν is the paper's 1.8 read per week (÷ 7): with the
+paper's β_e and β_h, only that reading reproduces the ratio R_e/R_h of the paper's Table 2
+(1.43 against 1.48; read per day, 0.23).
 
-The per-week reading of all three rates is therefore this model's choice. For ν it is
-supported by the R_e/R_h ratio. For β_e and β_h it rests on the campaign size alone, and
-the paper's R0 argues against it; the two cannot both hold with the paper's printed values,
-so one of the paper's reported quantities is not reproduced either way.
+**Why the split has a prior.** The weekly counts fix how fast the epidemic grows, but hardly
+which route carries it: the water route differs only by a lag of about 3 days. Fitted from
+the counts alone, any water share from 2% to 98% fits about as well (`evidence.md`).
+The calibration therefore fits β_e and β_h with a prior on their split from Maity Table 2
+(R_e 0.6155, R_h 0.4154: water 60%); the posterior keeps it (60%, 95% CrI 54–66%). The paper
+estimated that split from the same Lusaka counts, so it is not fully independent
+information; because the counts hardly inform the split, the double use is small.
 
 ## Interventions
-| Intervention | Form | Mechanism | Default (paper / preset) |
-|---|---|---|---|
-| **Treatment (case management)** | Dates (optional) | Infected people (I, VI) also stop being infectious at τ = 1/`treatment_days`; a case is infectious ~1.9 days instead of 5. Acts throughout, **also in the control run**; dates only restrict it | Whole run |
-| **Safe water & sanitation** | Adherence, Transmission reduction (both required), dates | β_e × (1 − Adherence × Transmission reduction); ρ_e = Adherence × Transmission reduction | Paper: 100% × 16% (ρ = 0.16, 95% CI 0.13–0.22) from day 0. Preset: the same from 28 Dec 2017 |
-| **Hygiene & contact measures** | Adherence, Transmission reduction (both required), dates | β_h × (1 − Adherence × Transmission reduction); ρ_h likewise | Paper: 100% × 16% from day 0. Preset: the same from 28 Dec 2017 |
-| **Bacteria removal from water** | Dates only | Inside the dates bacteria are also removed at ν (`nu`); outside them only natural death δ acts | Whole run |
-| **Reactive OCV campaign** | Target coverage, daily vaccination speed, start date, end date | u(t) doses per day (below) | Coverage 98.4892% (1,319,276 doses), 10–20 Jan 2018 (doses on days 80–89, 10–19 Jan; protection 17–26 Jan) |
+The website shows every intervention with the framework's two generic fields,
+"Adherence" and "Transmission Reduction Rate", and a "By Date / By Threshold" choice; it
+ignores the labels a model sets. The model therefore uses those two fields only where
+they mean what they say, and each description says which fields work.
 
-Treatment differs from the other four: leaving it out of a run does not remove it, and
-only its dates can restrict it. This is a choice made for this model: in the paper τ, ρ
-and ν are all constants, and the paper does not single treatment out. Keeping treatment
-in the control run makes "no interventions" mean no sanitation and no vaccination, while
-cases are still treated. The platform's intervention timeline does not show this
-treatment, so a control run's timeline is empty although treatment acts in it.
+**What to type on the website.** The website does not take the intervention defaults
+from the model: a newly ticked intervention gets Adherence 20 and Transmission Reduction
+Rate 25, and switching on a range gives its own range (from the value to at least 10
+points more), not the model's. For the preset, type **Adherence 100** and **Transmission
+Reduction Rate 31.5** for safe water & sanitation and for hygiene & contact (range
+21.0–40.9 for an uncertainty run), and **Adherence 65.65** (the coverage) and **Transmission Reduction
+Rate 67** (the vaccine efficacy) for the OCV campaign, with **End date 19 Jan 2018**: By Date pre-fills the end date with the last day
+of the simulation, which would spread the doses over the rest of the run. By Threshold
+pre-fills the thresholds with 5% and 0%, far above cholera prevalence (the preset peaks
+at about 0.015%); set them. For treatment and bacteria removal, whatever the two fields hold
+has no effect. The descriptions are not shown on the intervention
+card (only in the model preview), so this is stated here. Whether the model's labels
+(Coverage, Effectiveness, Vaccine efficacy) appear is to be checked in UAT. If Transmission
+Reduction is left empty in a configuration, the framework uses 5%, also as the OCV vaccine's
+efficacy.
+
+| Intervention | Adherence | Transmission Reduction | Size set by | Preset |
+|---|---|---|---|---|
+| **Safe water & sanitation** | Coverage (default 100%) | Effectiveness: β_e × (1 − coverage × effectiveness) | These two fields | 100% × 31.5%, from 28 Dec 2017 |
+| **Hygiene & contact measures** | Coverage (default 100%) | Effectiveness: β_h × (1 − coverage × effectiveness) | These two fields | 100% × 31.5%, from 28 Dec 2017 |
+| **Treatment** | No effect | No effect | `treatment_days`, `treatment_share` | From 22 Oct 2017 |
+| **Bacteria removal** | No effect | No effect | `nu` | From 22 Oct 2017 |
+| **Reactive OCV campaign** | Coverage: doses as % of the population (default 65.65101%) | Vaccine efficacy (default 67%) | Coverage; efficacy; length from the dates (by threshold: `ocv_days`); OCV vaccine parameters (time to protection, duration of protection) | 65.65% × 67%, 10–19 Jan 2018 |
+
+- **Unchecked = off.** An intervention not in the run does nothing, and the parameters
+  that set its size then have no effect. The framework's no-intervention comparison run
+  empties the intervention list, so everything is off there, treatment included.
+- **Coverage × effectiveness.** Only the product matters (50% × 40% = 100% × 20%). A
+  coverage missing from a configuration counts as 100%, because the framework would
+  otherwise read it as 0 and switch the measure off.
+- **By date.** On from the start date to the end date (inclusive), with logistic edges
+  (scale half a day: from 10% to 90% in about 2.2 days, centred on the date); no end date,
+  or an end date on or after the last day of the run, means to the end of the run. An end
+  date before the start date: never on (with a warning).
+- **By threshold.** Prevalence = (I + VI) ÷ N over all zones, as in the framework. While
+  off, the intervention switches on when prevalence is at or above the start threshold;
+  while on, it switches off when prevalence is at or below the end threshold (never, with
+  no end threshold); once off, it switches on again only at the start threshold. So with
+  strong measures prevalence cycles between the two thresholds (tested). If an
+  intervention has both a start date and thresholds, the start date is used and both
+  thresholds are ignored (tested); each intervention's description on the website says so. A hidden latch compartment holds on/off (it takes the
+  decision within about a tenth of a day) and a hidden switch compartment the strength,
+  which relaxes towards on or off with a 0.25-day time constant (about 98% within a day).
+  A threshold already reached at day 0 starts the intervention on. There is no gradual
+  scale-up, as in the original model. The website's intervention timeline is drawn from
+  the dates entered, so it cannot show when a threshold-started intervention was on; the
+  switch compartments hold that, but they are not delivered.
 
 ### Sanitation from 28 December (preset)
-In the paper, ρ = 16% acts from day 0. In the preset, safe water & sanitation and hygiene
-& contact start on **28 Dec 2017** and bacteria removal and treatment act over the whole
-run. The paper's 16% is read as the level reached after the response was strengthened in
-late December, with no such reduction before. This is this model's reading, made because,
-with the data on their true dates, sanitation from day 0 leaves nothing to start the
-decline before the vaccine protects (from 17 Jan): the model then peaks two weeks after
-the reported peak (RMSE 118.4). With sanitation from 28 Dec it peaks one week after (RMSE
-81.3). The date is documented; the size of the step is not:
+In the paper, ρ acts from day 0. In the preset, safe water & sanitation and hygiene &
+contact start on **28 Dec 2017**, and their effectiveness (31.5%, 95% CrI 21.0–40.9%) is
+calibrated. With the data on their true dates, sanitation from day 0 leaves nothing to
+start the decline before the vaccine protects (from 17 Jan). The date is documented; the
+size is fitted:
 - Statutory Instrument No. 79 of 2017, the Public Health (Infected Areas) (Cholera)
   Regulations, commenced on 28 Dec 2017 (ZambiaLII). In infected areas it bans public
   ceremonies and gatherings of more than five people (other than families) without
@@ -170,102 +256,79 @@ the reported peak (RMSE 118.4). With sanitation from 28 Dec it peaks one week af
   chlorinated emergency water tanks were placed from December (MMWR 2018).
 - An 18:00–06:00 curfew in Kanyama from Sunday 7 Jan (Reuters, January 2018).
 
-The two sanitation interventions carry these measures: water (chlorination, tanks) and
-contact (gatherings, vending, markets). The measures started between December and
-7 Jan; the single step on 28 Dec stands for all of them (the 6 Jan row in
-[Sensitivity](#sensitivity-timing-of-sanitation) shows a later step). Earlier measures from October (case management,
-chlorine distribution) are not represented by a separate level, because the framework keeps
-one intervention per type and no effect size is reported for them.
+The two interventions carry these measures (water: chlorination, tanks; contact:
+gatherings, vending, markets) with one effectiveness, as the paper has one ρ.
 
 ### OCV campaign
-The campaign is set in the intervention form: target coverage c, daily
-vaccination speed v and dates. The framework gives every intervention the same field names
-and carries only those values to the model, so the form's fields are relabelled:
-"adherence" holds c and "transmission reduction" holds v. The vaccine itself is set in the
-three "OCV vaccine" model parameters. Whether an end date is set decides how doses are
-given:
-
-> **End date filled → doses spread evenly over (end date − start date) days, and the daily
-> speed is ignored. End date empty → doses at the daily speed until the target coverage.**
-> The form cannot hide one field when the other is filled, so this rule is written in both
-> field labels. With no end date and no speed, the platform fills the speed with 5%/day.
-
-**The end date is not a vaccination day.** Campaign days = end date − start date, as in
-the formula below; to vaccinate on 20 Jan as well, enter 21 Jan. The preset (10–20 Jan) is
-10 days, matching WHO AFRO's report that round 1 ran 10 days and closed on 20 Jan. At site
-level it was less even: sites closed after day 8 (Chipata), day 9 (Chawama, Matero) and
-day 11 (Kanyama, so 20 Jan was a vaccination day there) (WHO AFRO, 2 Feb 2018). The other
-interventions' end dates are included in their windows.
-
-| | With an end date (preset) | Without an end date |
-|---|---|---|
-| Inputs | Coverage c, start t₀, end t₁ (speed unused) | Coverage c, speed v (% of population per day), start t₀ |
-| Doses per day u | c·N ÷ (t₁ − t₀) | v·N |
-| Duration | t₁ − t₀ days | c ÷ v days (stops at the coverage) |
-| Literature | Lee 2020 (model 4: about the same number of people each day from start to end date); Pasetto 2018 (doses deployed equally over the campaign days); Azman 2015 (fixed 10-day campaign) | Chao 2011 (a number of people vaccinated per day until the coverage is reached) |
-
+- **Doses.** The campaign gives c × N doses, c = the intervention's Adherence (coverage,
+  at most 99%). By Date they are spread evenly from the start date to the end date, both
+  included; By Threshold (no end date) over `ocv_days` days from the day it starts. The
+  preset gives 65.65101% × 2,009,529 = 1,319,276 doses from 10 to 19 Jan 2018 (WHO AFRO:
+  launched 10 Jan, 10 days, closed 20 Jan). A missing coverage in a configuration counts
+  as the preset's 65.65101%.
+- **End date.** By Date, the end date sets the campaign's length, so the same coverage
+  over fewer days is given faster (tested). The website pre-fills it with the last day of
+  the simulation: set it to the last day of the campaign.
+- **Stopping early.** By Threshold, an end threshold stops it; the doses not yet given are
+  not given, and the doses given still protect. Once stopped it does not resume, even if
+  prevalence reaches the start threshold again (one round per run).
+- **Vaccine efficacy.** The campaign's Transmission Reduction is the efficacy of a leaky
+  vaccine: vaccinated people are infected at (1 − efficacy) times the unvaccinated rate,
+  for as long as they stay in V, also after the campaign ends. With no OCV campaign in the
+  run, people vaccinated at the start (zone field) or by φ are protected at 67% (Maity
+  Table 1).
 - **Who is vaccinated:** unvaccinated people without symptoms, S and R, in proportion to
-  their size, as in Pasetto 2018 (doses u(t)·S/(S+R) and u(t)·R/(S+R) in this file's
-  notation, with separate vaccinated compartments). V, I, VI and VR are not vaccinated. Doses to S move people
-  to V; doses to R move them to VR (already immune, now marked vaccinated). Azman 2015
-  instead gives doses to all unvaccinated states, infected people included.
-- **Delay:** a dose given on day t takes effect on day t + time to protection; until
-  then the person is infected at the unvaccinated rate. The S/R split is taken when the
-  dose takes effect, not when it is given, so a dose given to someone infected during
-  the delay goes to another person instead of being wasted; this slightly favours the
-  vaccine. The 7 days follow Pasetto 2018 ("immunity one week after administration").
-  Other studies differ: Azman 2015 assumes protection immediately after vaccination in its
-  main analysis, and Chao 2011 lets efficacy reach 50% of its maximum 10 days after the
-  dose. A zero delay is not plausible here, and the 7 days are kept on these grounds,
-  although the fit is much better without it: with no delay and N and I(0) refitted
-  (doses kept at 1,319,276) the RMSE is 60.4 (N = 1,433,988, I(0) = 0.8) instead of 81.3.
-  The zero-delay fit is better only because the campaign then acts from 10 Jan and stands
-  in for the decline that the data show before protection began (see Limits).
-- The same doses over the same days give identical results (10–20 Jan with an end date =
-  no end date with v = c ÷ 10 ≈ 9.85%/day).
-- If S + R falls below the planned doses, only the people there are vaccinated (the
-  per-capita rate is capped at 5 per day); doses not given are not carried over.
-- Coverage can be at most 99%.
-
-The framework gives every intervention the same generic fields. `_keep_intervention_fields`
-in `model.py` shows only the fields each intervention uses and relabels them. It edits the
-schema builder's private intervention list (no public API yet); if that structure changes,
-the generic fields come back with a warning. The rendering of the trimmed forms needs
-checking in UAT (Model Approvals → Simulate).
+  their size (Pasetto 2018). Doses to S move people to V, doses to R to VR. V, I, VI and VR
+  are not vaccinated. A mass campaign does not test for past infection, so some doses reach
+  people who have already recovered; cholera vaccination models share doses between
+  susceptible and recovered people in the same way (Havumaki et al. 2019; Leung et al.
+  2022). VR loses immunity at the same rate ω as R, so a dose to a recovered person changes
+  only the bookkeeping: it is a dose that does not protect a susceptible person.
+- **Delay.** A dose protects after `time_to_protection` days (7, Pasetto 2018); until then
+  the person is infected at the unvaccinated rate. The S/R split is taken when the dose
+  takes effect.
+- **By threshold, in short.** The campaign starts when prevalence reaches the start
+  threshold; its doses are spread over `ocv_days` days (default 10, a parameter users can
+  change); each dose protects after the time to protection; reaching the end threshold
+  stops it (doses not yet given are dropped, doses given still protect); it runs once. With
+  a start date as well, the dates are used and the thresholds ignored. The website
+  description of the OCV campaign states all of this.
+- **Started by threshold.** The start day is not known in advance, so three internal
+  compartments count the days since the start (`ocv_clock_total`), the days on which doses
+  were given (`ocv_dosed_total`) and the dosing days that have taken effect
+  (`ocv_protected_total`). Doses take effect at the daily dose rate while fewer days have
+  taken effect than were dosed and than the days since the start minus the time to
+  protection. So the total doses equal the target (tested within 0.2%), and nothing takes
+  effect before the start plus the time to protection, also with a time to protection of
+  0 or half a day (tested). Dosing starts at the switch's strength, so the first day gives
+  slightly fewer doses and the campaign ends about a quarter of a day later than a dated
+  one.
+- If S + R falls below the doses, only the people there are vaccinated (per-capita rate
+  capped at 5 per day).
 
 ## Initial conditions
-Per admin zone, from the zone fields (`get_initial_population()`):
-- I(0) = `infected_population` % × N
-- V(0) = `vaccinated_population` % × (N − I(0))
-- S(0) = N − I(0) − V(0)
-- B(0): see below
-- VI(0) = R(0) = VR(0) = 0
+Per admin zone (`get_initial_population()` and `prepare_initial_state()`):
+- I(0) = `infected_population` % × N; V(0) = `vaccinated_population` % × (N − I(0));
+  S(0) = N − I(0) − V(0); VI, R, VR and the internal compartments start at 0, except that
+  the latch and switch of a threshold-started intervention already on at day 0 start at 1.
+- **B(0) = level × ξ·I(0)/(δ + ν₀)**, with level = the zone field "Initial *V. cholerae*
+  in water (multiplier)" (default 1). Level 1 is the amount the starting cases would keep
+  in the water: their shedding equals natural death plus removal, so B(0) follows the
+  starting cases and ξ, δ, ν without being typed in; 0 means clean water, 2 twice that amount. ν₀ = ν if Bacteria removal is checked and
+  on at the start of the run (a start date on or before day 0, or a start threshold already
+  reached at day 0), otherwise 0, so ν has no effect while removal is off. B(0) therefore
+  jumps by (δ + ν)/δ = 8.7 times between removal from day 0 and removal from day 1 (or
+  unchecked, or a threshold not yet reached), and the comparison run starts with 8.7 times
+  more bacteria.
+- **A known concentration.** If the zone field "Initial *V. cholerae* in water (cells/mL)"
+  is above 0, B(0) is that value and the multiplier is ignored; at 0 (the default) the
+  multiplier applies. Use it when water testing, or another study, gives the starting
+  concentration; it has the same units as k (half-saturation, 10⁶ cells/mL). The value is
+  used as given, also with bacteria removal on or off. The website draws model zone
+  fields as number boxes filled with the default (`AdminUnitsTable.tsx`), which is why
+  this is a number and not a dropdown.
 
-I(0) is the user's input; **B(0) follows from it** unless the user chooses otherwise. Both
-are initial-state fields of the admin zone; the zone's dropdown "Initial V. cholerae in
-water" (`initial_water_mode`) says how B(0) is set:
-- **Balanced with starting cases (default):** the model computes B(0) = ξ·I(0)/(δ + ν)
-  (≈ 34 × the starting cases with the defaults), the concentration at which shedding by
-  the starting cases equals natural death plus removal at the paper's rate ν, so
-  dB/dt = 0 at day 0 when bacteria removal is on from the start. ν is the model parameter,
-  whatever interventions the run contains, so all scenarios start from the same water (in
-  a run without bacteria removal the water then fills up from day 0). The concentration
-  field is not used. B(0) is recomputed from the current ξ, δ and ν in every
-  run, including each sample of an uncertainty run.
-- **As entered:** the zone's "Initial V. cholerae concentration" (`bacteria_concentration`)
-  is used, e.g. 0 for clean water at the start.
-
-The value computed for the balanced start is applied in `prepare_initial_state()`,
-because it needs the model parameters ξ, δ and ν, which `get_initial_population()` does
-not receive.
-
-The balanced start is a choice, not a result: bacteria last 3.4 days and a case is
-infectious about 1.9 days, so the water is not much faster than infection. Starting with
-clean water (B(0) = 0) delays the epidemic: with the preset's I(0) = 3.4 the RMSE becomes
-183.8, and the same curve needs about twice as many starting cases (I(0) = 7.2).
-
-The paper reports neither N nor the initial state; in the preset, N and I(0) were fitted
-with B(0) tied to I(0) in this way.
+Preset: B(0) = 68.7 cells/mL for 2.0 starting cases.
 
 ## Several admin zones (no mobility)
 The model has **no mobility component**: `build_travel_matrix()` is not overridden, the
@@ -277,36 +340,40 @@ to watch:
   free of cholera, however large the epidemic next to it. Importations, travel and shared
   water sources are not represented; for those, a model with mobility is needed.
 - **Set the zone fields for every zone.** Each zone takes its own population, starting
-  cases and initially vaccinated share. With "Balanced with starting cases" (default)
-  B(0) is computed in each zone from its own starting cases; with "As entered", enter
-  that zone's starting *V. cholerae* concentration. The choice is made per zone.
+  cases, initially vaccinated share and initial *V. cholerae* multiplier (default 1 =
+  the amount that zone's own starting cases would keep in the water), or its own
+  concentration in cells/mL.
 - **Parameters and interventions are shared.** All zones use the same transmission
   rates and vaccine, and every intervention has the same dates and values in every zone.
-  The OCV campaign vaccinates the same coverage in each zone (c × that zone's population),
-  so campaigns targeted at some zones only, or run at different times, cannot be set.
-- **The fitted values are Lusaka's.** β_e, β_h, ν and ρ were fitted to one city's first
-  wave; zones elsewhere may need other values (entered as one set for all zones).
+  A threshold is judged on the share infective in all zones together, as in the
+  framework. The OCV campaign vaccinates the same coverage in each zone (coverage × that
+  zone's population), so campaigns targeted at some zones only cannot be set.
+- **The fitted values are Lusaka's.** The transmission rates and the sanitation
+  effectiveness were calibrated to one city's first wave; zones elsewhere may need other
+  values.
+- **The same rates in a zone of any size.** Contact and shedding act through the share
+  infectious, so the same values give the same epidemic in proportion whatever the zone's
+  population (tested).
+- **Starting cases.** Each zone needs its own starting cases. The preset's 0.00009934%
+  is 2.0 people in Lusaka; a review of the website code found that a new zone otherwise
+  starts at 0.05%, about 500 times more, which gives a very different epidemic.
 - **Totals** for a parent area are the sums over its zones. This is meaningful for the
   people compartments, but not for B, which is a concentration.
 
 ## Outputs
 - The seven compartments over time, per zone.
 - Cumulative totals, each counting everything that enters the compartment:
-  - `I_total`: new cases among unvaccinated people (S → I).
-  - `VI_total`: new breakthrough cases (V → VI). **All new cases = I_total + VI_total**;
-    this is what is compared with reported cases.
-  - `V_total`: vaccinations of susceptibles (S → V; doses to R are not counted).
-  - `R_total`: recoveries of I; `VR_total`: recoveries of VI plus doses to R.
-  - `S_total`: returns to S as natural and vaccine immunity wane (births not counted).
-- The platform's per-compartment summary ("deltas") uses these totals: I and VI are new
-  cases (add them for all cases), V vaccinations of susceptibles, R and VR entries, S
-  returns to S. For B it is the final concentration (with several zones, the sum of the
-  zones' final concentrations, which has no meaning).
-- VR returns to S when natural immunity wanes (1/ω = 2 years), so a vaccinated person
-  who recovered loses the vaccinated mark then, although vaccine protection lasts
-  2.5 years. For recovered breakthrough cases this is needed for the reduction to Eq. 1;
-  for doses given to R it is a modelling choice that makes those doses give no
-  protection at all. Neither matters over one wave.
+  `I_total` new unvaccinated cases; `VI_total` new breakthrough cases (**all new cases =
+  I_total + VI_total**, the series compared with reported cases); `V_total` doses to S;
+  `R_total` recoveries of I; `VR_total` recoveries of VI plus doses to R.
+- `S_total` is not cumulative: it is a copy of S (the people still susceptible).
+- The platform's per-compartment summary ("deltas") shows each compartment's `_total` on
+  the last day: the cumulative count for V, I, VI, R and VR; the people still susceptible
+  for S (the website labels this card "Remaining"); and the final concentration for B,
+  which has no total. The website labels the B card "Cumulative", but the number is the
+  concentration remaining in the water on the last day; that label is set by the website,
+  not by the model (see Limits).
+- The internal switch and calendar compartments are not delivered.
 
 ## Data
 The 15 weekly counts (5, 7, 10, 50, 113, 128, 203, 230, 338, 525, 717, 642, 340, 178, 178;
@@ -339,194 +406,161 @@ One statement in the paper points the other way: its Table 2 gives wave 1 as 28 
 official counts above support the week-ending reading for six weeks across the wave (read
 as week starts, they differ by up to 305 cases), so they are taken as decisive here.
 
+The digitised figure has 15 weekly counts in the first wave, the last for the week ending
+3 Feb 2018; the week 4–10 Feb, which the paper's Table 2 still counts in wave 1, is not in
+the data, and the run ends on 4 Feb.
+
 So day 0 is Sunday 22 Oct 2017 and model week k covers days 7k to 7k + 6. An earlier
 version of this model read the labels as week starts, which placed every count one week
 too late (and the OCV campaign one week too early relative to the cases).
 
-## Example scenario (example-config.json)
-Lusaka's first wave with the paper's controls (sanitation from 28 Dec 2017) and OCV round
-1, compared with the 15 weekly counts above. All paper parameters and intervention values
-are fixed; only the two values the paper does not report were fitted, by least squares,
-with the reported 1,319,276 doses kept:
+## Calibration
+Method and results are in `evidence.md`; the code is in the separate `calibration/`
+folder, kept with the documentation (data in `fitting data/`, results in `fitting results/`).
+In short:
+- **Fitted:** β_e and β_h (with a prior on their split from Maity Table 2, because the counts
+  hardly separate the two routes), the sanitation effectiveness from 28 Dec, the starting
+  cases, and a negative-binomial dispersion.
+- **Fixed:** N = Lusaka district (2,009,529); the OCV round; ν, ξ, k, δ, γ, τ, α, ω, μ and
+  the vaccine at the paper's or the cited values; the share of cases treated p = 90%.
+- **Likelihood:** negative binomial on the 15 weekly counts; the whole first wave fitted,
+  nothing held out, as in the original model.
+- **Method:** posterior mode (L-BFGS-B on exact gradients through the model's own
+  `equation()`), then NumPyro NUTS (2 chains × 1,000 draws, dense mass matrix; R-hat ≤
+  1.001, no divergences; the two chains started apart); weakly informative priors except
+  for the split.
+- **Defaults:** posterior medians; ranges: 95% credible intervals. The median set fits as
+  well as the posterior mode (log-likelihood −78.45 against −78.46).
 
-| Input | Value | Note |
+| | Median | 95% CrI |
 |---|---|---|
-| N | 1,339,513 | Population at risk (fitted). The campaign then covers 98.5% of it, which a single homogeneous population needs to match the data although round 1 targeted four sub-districts (see Limits). For comparison, round 1's target population in the four sub-districts was 1,205,915 by head count (WHO AFRO, 2 Feb 2018) |
-| I(0) | 3.4 (`infected_population` 0.00025535 %) | Infected on 22 Oct 2017 (fitted) |
-| OCV coverage c | 98.4892% | 1,319,276 vaccinated in round 1 (WHO AFRO, 2 Feb 2018) ÷ N |
-| Sanitation dates | 28 Dec 2017 – 4 Feb 2018 | Safe water and hygiene & contact, 100% × 16% each; treatment and bacteria removal over the whole run |
-| OCV dates | 10–20 Jan 2018 | Launched 10 Jan (WHO AFRO, 10 Jan 2018); 10 days, closed 20 Jan (WHO AFRO, 2 Feb 2018) |
-| B(0) | 117.8 cells/mL | Computed ("Balanced with starting cases"), ξ·I(0)/(δ + ν); the concentration field stays at its default 0 and is not used |
-| Implied R0 | 1.219 before 28 Dec (R_e 0.716, R_h 0.502); 1.024 from 28 Dec (R_e 0.602, R_h 0.422) | Paper Table 2: 1.0309 (R_e 0.6155, R_h 0.4154). Both R_e and R_h are proportional to N; the paper's value is at its disease-free state with φ = 0.05 (a factor 0.345 here) and an N it does not report |
-| V(0), VI(0), R(0), VR(0) | 0 | No vaccination or prior immunity before the outbreak |
+| β_e (per day) | 0.0038086 | 0.0033–0.0043 |
+| β_h (per day) | 0.1772 | 0.152–0.204 |
+| Water share of R0 | 60% | 54–66% |
+| Sanitation effectiveness from 28 Dec | 31.5% | 21.0–40.9% |
+| Starting cases (22 Oct 2017) | 2.0 | 1.06–3.73 |
+| R0 before sanitation (output) | 1.41 | 1.33–1.49 |
+| Rc from 28 Dec (output) | 0.97 | 0.86–1.07 |
 
-Every other value in the config equals the default in the parameter table.
+## Example scenario (example-config.json)
+Lusaka district, 22 Oct 2017 – 4 Feb 2018, the calibrated defaults, and the five
+interventions as in the Interventions table. The OCV campaign runs from 10 to 19 Jan 2018
+at 65.65101% coverage. Every other value equals the default in the parameter table.
 
-## Validation (wave 1)
-- **Implementation:** matches a SciPy solution of the same equations, and the paper's Eq. 1
-  with φ = 0.05 (`tests/test_cholera_svirb_ocv_maity_model.py`).
-- **Several zones:** a run with three zones gives each zone the same result as running it
-  alone; a zone without cases stays at zero.
-- **Fit:** RMSE 81.3 cases/week (the paper's own fit, with constant φ = 0.05 from day 0:
-  65.8, Fig. 3 caption; this model with sanitation from day 0: 118.4); 3,653 cases vs 3,664
-  reported, of which 146 are breakthrough cases (VI). The model peaks in the week ending
-  13 Jan (558), one week after the reported peak (717, week ending 6 Jan), and stays at 518
-  in 14–20 Jan, when reports had already halved (340).
-- **Vaccination:** by 4 Feb the platform gives 1,315,984 doses to S (`V_total`) and about
-  3,289 to R, 1,319,273 of the 1,319,276 doses. The platform solves the equations in 32-bit
-  floating point, so totals in the millions can be off by a few units; an independent
-  64-bit SciPy solution of the same equations gives 1,315,987 and 3,289 (all 1,319,276
-  doses). Case totals agree to the decimal (3,653.3).
-- **Time to protection:** the 7 days follow Pasetto 2018 and are kept because a zero delay
-  is not plausible. Without the delay (doses kept, N and I(0) refitted) the RMSE would be
-  60.4; with the preset's N and I(0), 92.5.
-- **Platform outputs (tested):** the intervention timeline shows the sanitation
-  interventions on from 28 Dec and the OCV campaign on from 10 Jan and off on 20 Jan. The
-  deltas (the audit tool's "Compartment deltas" table) are, with interventions: I 3,507 and
-  VI 146 (3,653 cases), V 1,315,984, R 3,509, VR 3,426 (about 3,289 doses to R plus about
-  137 recovered breakthrough cases), S 18,771 (returns to S as immunity wanes) and B 789
-  (final concentration, cells/mL); control run: I 635,032, R 621,676, S 28,123, B
-  4,483,087.
-- With the paper's own vaccination assumption (φ = 0.05/day from day 0, no campaign, the
-  paper's controls from day 0), the Table 2 values fixed, V(0) = 0 and N and I(0) refitted,
-  the best RMSE is about 137 (at a degenerate optimum, N ≈ 3.7 M). Without any vaccination
-  it is 185.3 with the controls from day 0 and 122.7 with sanitation from 28 Dec. The paper
-  reports 65.8 with φ = 0.05, using an N and initial state it does not report.
+## Validation
+- **Implementation:** matches an independent SciPy solution of the same equations, also
+  with each timing-only intervention unchecked and in the comparison run; reduces to the
+  paper's Eq. 1 with Treatment off (τ = 0 in the paper's form); threshold switching follows the framework's rule, and a threshold-started
+  OCV campaign gives the target doses and protects only after its start plus the time to
+  protection (`tests/test_cholera_svirb_ocv_maity_model.py`).
+- **Fit (through the framework):** RMSE 87.4 cases/week; 3,895 cases against 3,664
+  reported; 123 breakthrough cases. 14 of the 15 weekly counts lie within the 95% predictive
+  interval, which is wide because the fitted dispersion absorbs the misfit. The paper's own
+  fit has RMSE 65.8 with an N and initial state it does not report.
 
-| Week ending | 30 Dec | 6 Jan | 13 Jan | 20 Jan | 27 Jan | 3 Feb |
-|---|---|---|---|---|---|---|
-| Reported | 525 | 717 | 642 | 340 | 178 | 178 |
-| Model | 540 | 540 | 558 | 518 | 202 | 45 |
+| Week ending | 23 Dec | 30 Dec | 6 Jan | 13 Jan | 20 Jan | 27 Jan | 3 Feb |
+|---|---|---|---|---|---|---|---|
+| Reported | 338 | 525 | 717 | 642 | 340 | 178 | 178 |
+| Model | 493 | 667 | 577 | 549 | 488 | 275 | 129 |
 
-## Sensitivity: timing of sanitation
-The data cannot tell how much of the January decline came from the late-December measures
-and how much from the vaccine. Three settings, each with N and I(0) refitted and the
-1,319,276 doses kept (cases by 4 Feb 2018):
-
-| Sanitation (ρ_e = ρ_h) | RMSE | N | Cases | Without OCV | Averted by OCV by 4 Feb |
-|---|---|---|---|---|---|
-| 16% from day 0 (as in the paper) | 118.4 | 1,448,291 | 3,866 | 5,306 | 1,440 |
-| **16% from 28 Dec 2017 (preset)** | **81.3** | **1,339,513** | **3,653** | **4,675** | **1,022** |
-| 27% from 6 Jan 2018 (ρ refitted) | 52.0 | 1,340,365 | 3,510 | 4,074 | 564 |
-
-Without OCV the epidemic is still rising on 4 Feb (577, 595 and 614 cases in the last
-three weeks of the preset), so the cases averted grow with a longer run.
-
-The last setting fits best (better than the paper's 65.8), but it changes the paper's ρ, and
-its date was chosen among several by the fit; it is shown only to give the range. Users
-can reproduce these settings by changing the dates and values of the two sanitation
-interventions.
-
-## Scenarios (preset, cases by 4 Feb 2018)
+## Scenarios (cases by 4 Feb 2018)
 | Scenario | Cases |
 |---|---|
-| All interventions (preset) | 3,653 |
-| Without OCV | 4,675 |
-| Without hygiene & contact (ρ_h = 0) | 4,596 |
-| Without safe water & sanitation (ρ_e = 0) | 4,978 |
-| Without bacteria removal (ν = 0) | 511,143 |
-| Control run (treatment only) | 635,032 |
+| All interventions (preset) | 3,895 |
+| Without the OCV campaign | 4,482 |
+| Without hygiene & contact | 6,174 |
+| Without safe water & sanitation | 7,429 |
+| Without bacteria removal | 468,637 |
+| Without treatment | 236,340 |
+| Comparison run (no interventions) | 994,400 |
 
-The "Without OCV" difference (about 1,020 cases by 4 Feb) is what the model attributes to the
-campaign in the preset. It is not an estimate of the cases the 2018 campaign averted: it
-depends on the timing and size of the sanitation step (560 to 1,440 in
-[Sensitivity](#sensitivity-timing-of-sanitation)). The two sanitation interventions act
-only from 28 Dec in the preset, so leaving one out adds about 940 (contact) or 1,330
-(water) cases.
-
-**Removing bacteria removal gives a very large epidemic.** The paper fitted β_e and β_h
-with bacteria removal and treatment present from day 0, so the outbreak sits just above
-its threshold. Without bacteria removal, bacteria survive 30 days instead of 3.4 and the
-water route's transmission rises about 8.7-fold. These runs mean "Lusaka with no
-sanitation at all", not what the 2018 response achieved. Compare scenarios with the paper's
-controls on, and see [Uncertainty runs](#uncertainty-runs) before varying β_e, β_h, ν or τ.
+The campaign averts about 590 cases by 4 Feb in this setting; other plausible timings of
+the sanitation step gave 560–1,440 before this calibration, so this is not an estimate of
+what the 2018 campaign achieved. Without bacteria removal or treatment the epidemic is
+very large, because the paper's transmission rates were fitted with both present.
 
 ## Key assumptions
 - One homogeneous, well-mixed population per zone; constant size; no cholera deaths.
-- Treatment ends infectiousness for every infected person at τ = 1/3 per day (literature
-  assumption, Miller Neilan 2010; Posny 2015 uses the same structure). In practice
-  antibiotics go mainly to hospitalised patients with severe dehydration (GTFCC 2018), so
-  treatment of every case at this rate overstates its effect.
-- Bacteria removal is constant over the wave, as in the paper. Sanitation is a step on
-  28 Dec 2017 (none before, the paper's 16% after), this model's reading; the same efficacy
-  on both routes follows the paper's single ρ.
-- The vaccine is leaky (each vaccinated person's risk is reduced by the efficacy) and
-  protects only after the time to protection.
-- Doses are given at a constant number per day during the campaign.
+- The split between the water and contact routes from the paper (a prior; the data hardly
+  inform it).
+- Sanitation as one step on 28 Dec 2017 on both routes, with one effectiveness.
+- Treatment: a share p of cases (90%, an assumption) stops being infectious after 1/τ
+  days (3 days, Miller Neilan 2010); the rest recover naturally. Reported cases were nearly
+  all treated, but p has no direct estimate for Lusaka, and τ is not refitted.
+- A leaky vaccine that protects after the time to protection; doses evenly over the
+  campaign's days.
+- Reported cases = all new infections (no reporting fraction), as in the paper.
 
 ## Limits
-- **The January 2018 decline is reproduced only in part, and its cause is assumed.** The
-  model peaks one week after the reported peak and stays at 518 in the week of 14–20 Jan
-  (reported 340). Protection only began on Wednesday 17 Jan and built up until 26 Jan
-  (about 10% of the doses taking effect each day), so it can explain little of that week's
-  fall, and the delay from infection to report puts the infections behind the decline
-  earlier still. The
-  start date and size of the sanitation step are assumptions; the documented measures
-  have dates but no reported effect sizes (Kapata 2018). They decide how much of the
-  decline is left for the OCV campaign ([Sensitivity](#sensitivity-timing-of-sanitation)).
+- **The decline is late.** The model rises too early, plateaus from the week ending 30 Dec
+  to 20 Jan, and is still at 488 in 14–20 Jan when reports had halved (340).
+- **Cases averted by the campaign are not identified**: they depend on the assumed timing
+  and size of the sanitation step.
 - Round 1 targeted four sub-districts (Chawama, Kanyama, Matero, Chipata) and Lusaka
-  Central Prison (WHO AFRO, 2 Feb 2018); one homogeneous population spreads the coverage
-  over everyone, and the fitted N makes the coverage 98.5%. A sub-district model is the
-  natural next step.
-- **The fit is approximate elsewhere too.** The first three weeks are 3–4 times too high
-  (19, 28 and 41 against 5, 7 and 10), the reported peak is matched only by a plateau
-  (540, 540 and 558 for the weeks ending 30 Dec, 6 Jan and 13 Jan, against 525, 717 and
-  642), and the last week is too low (45 against 178 digitised, 140 official).
-- The **second wave** (heavy rain and flooding from mid-February 2018 according to Maity
-  2023; MMWR 2018 dates the flooding to mid-March) is not modelled.
-- Reported cases are compared with all infections (no reporting fraction, as in the paper).
+  Central Prison (WHO AFRO, 2 Feb 2018); the model spreads it over the whole district.
+- One wave in one city, 15 digitised counts, nothing held out.
+- The **second wave** (flooding from mid-February per Maity 2023, mid-March per MMWR 2018)
+  is not modelled. The paper fitted it separately, from the first wave's end state, with
+  β_e 48% higher and sanitation effectiveness 45% lower (Table 2); one parameter set
+  without a flooding term cannot reproduce both waves.
+- **Simulator website: the results summary labels are fixed.** The website labels the S
+  card "Remaining" and every other card "Cumulative", whatever the model computes. The B
+  card shows the concentration remaining in the water on the last day, so its
+  "Cumulative" label is wrong. This is outside the model; in future development each model
+  should set its card labels from what it computes (a cumulative total, a remaining number
+  or a concentration).
 
 ## Uncertainty runs
-β_e, β_h, ν and the time to treatment have uncertainty ranges (the parameter table), so an
-uncertainty run samples them. These runs are a **sensitivity check near the epidemic
-threshold, not the uncertainty of the fit**: after 28 Dec the preset sits just above
-threshold (R0 1.024), the ranges are the paper's separate 95% intervals for values that
-were fitted together, the framework samples them independently, and N and I(0) were fitted
-at the central values only. Total cases by 4 Feb therefore vary widely. With 200 Latin
-hypercube samples over the four ranges (N and I(0) of the preset), the median is about
-9,000 cases and the 95% interval about 200 to 110,000, against 3,653 for the preset.
-One value at a time, at the ends of its range: β_e 0.0074 / 0.0102 per day gives about
-1,100 / 43,000 cases; β_h 1.82 / 2.15 ×10⁻⁷ gives 1,600 / 7,500; ν 0.23 / 0.3 per day gives
-9,500 / 950; time to treatment 2.5 / 3.75 days gives 500 / 39,000. To vary these values
-consistently with the data, refit N and I(0) for each set.
+The ranges are sampled independently by the framework, so an uncertainty run is a
+sensitivity check, not the joint uncertainty of the calibration. With 100 Latin hypercube
+samples over the six ranges (β_e, β_h, ν, time to treatment, share treated, sanitation
+effectiveness) the median is about 5,000 cases and the 95% interval about 350–79,000. Much
+of that spread comes from sampling β_e and β_h independently: the calibration moves them in
+opposite directions (correlation −0.68), so the framework's runs combine values the data
+exclude. Rc ≈ 0.97 sits near the threshold, so every range matters (one at a time: β_e
+0.00332 / 0.0043 gives about 1,100 / 12,700 cases; β_h 0.152 / 0.204, 1,300 / 12,700; ν
+0.23 / 0.3, 8,300 / 1,300; time to treatment 2.5 / 3.75 days, 530 / 41,000; share treated
+80 / 99%, 8,700 / 1,800; effectiveness 21.0 / 40.9%, 5,500 / 3,000). The ν and
+time-to-treatment ranges are the paper's, the share-treated range an assumption; none is
+refitted. The script that gives these numbers moves the water and contact effectiveness
+together; the framework samples the two interventions' Transmission Reduction ranges
+separately, so a website uncertainty run has seven ranges and a somewhat different spread.
 
 ## Known edge cases
 - An intervention whose end date is before its start date is never active (with a
-  warning). For treatment this means no treatment at all in that run, unlike leaving
-  treatment out, which keeps it on.
-- The OCV campaign needs a start date, and either an end date or a daily speed. An end
-  date on or before the start date gives no campaign (with a warning). A campaign sent
-  with no dates at all (possible through the API, not the form) is given the run's first
-  day by the framework and runs at the daily speed. A start date before the run's start
-  drops the doses that would fall before day 0.
-- "Initial V. cholerae in water" must be one of its two options; any other value (possible
-  only through the API) is treated as "Balanced with starting cases", with a warning.
-- Threshold-triggered interventions are not supported. The forms show no threshold
-  fields; thresholds sent through the API are ignored by the model but would still
-  appear as threshold events in the platform's intervention timeline.
-- The platform's intervention timeline marks an intervention "off" on its end date. For
-  the OCV campaign this matches the model; for the other interventions the model keeps
-  them on through that day.
-- If both an end date and a daily speed are filled (as in the preset), the end date wins
-  and the speed is ignored.
-- Adding the same intervention twice keeps only the last one (the framework stores
-  interventions by name), so a second OCV round cannot be added in the same run.
-- An intervention whose start is on or before day 0, or whose end is at or after the run
-  end, stays on to that edge.
-- Adherence and transmission reduction of the two sanitation interventions are required:
-  left empty, the framework would use 0 and 5% instead of the paper's 100% × 16%.
+  warning).
+- An entry with only an end date or only an end threshold (no start) never switches on,
+  as in the framework. With all four timing fields empty the framework supplies the run's
+  start date, so the intervention is on from day 0.
+- A threshold below the starting prevalence switches the intervention on at day 0 (for
+  bacteria removal, ν then counts in B(0)).
+- An end threshold above the start threshold switches the intervention off as soon as it
+  is on (the framework's rule), so a threshold-started OCV campaign then gives less than a
+  day of doses.
+- An OCV campaign By Date with the website's pre-filled end date (the simulation's last
+  day) spreads its doses to the end of the run.
+- Transmission Reduction left empty in a configuration: the framework uses 5% (for the OCV
+  campaign, as the vaccine efficacy).
+- Adding the same intervention twice keeps only the last one, so a second OCV round cannot
+  be added in the same run.
+- An OCV campaign By Date that ends before the run starts gives no doses, without a
+  warning (a campaign that straddles the start date works).
+- `treatment_days` above the natural infectious period (5 days) makes "treatment" lengthen
+  infectiousness instead of shortening it; keep it below 5 days.
+- The starting cases are small (2.0 people = 0.00009934%) and results are sensitive to
+  them (1 person: 1,979 cases; 2 people: 3,902). The website's percentage spinner steps
+  by 0.0001%: check in UAT that the full value is kept.
 
 ## Differences from the source paper
 | Paper (Maity et al. 2023) | This model | Why |
 |---|---|---|
-| Constant vaccination φ = 0.05/day from day 0 | φ = 0 and a dated OCV campaign (doses per day to S and R, 7-day time to protection) | Lusaka's 2018 vaccination was a reactive campaign; with the Table 2 values fixed, V(0) = 0 and N and I(0) refitted, φ = 0.05 gives RMSE about 137 |
-| Compartments S, V, I, R, B | Adds VI and VR | Tracks vaccinated people after infection, so they are not vaccinated again while in VI or VR; I + VI and R + VR equal the paper's I and R |
-| One sanitation efficacy ρ on both routes | Two interventions, ρ_e (water) and ρ_h (contact), same value and dates | Lets users change one route; equal values reproduce the paper |
-| Sanitation ρ constant from day 0 | Preset: ρ_e = ρ_h = 16% from 28 Dec 2017 | Documented strengthening of the response; with ρ from day 0 the model peaks two weeks late (RMSE 118.4 vs 81.3) |
-| Bacteria removal ν always present | An intervention, default on over the whole run | Lets users switch it off or date it |
-| Treatment τ constant from day 0 (like ρ and ν) | An intervention, on by default and also in the control run | A choice for this model, so the control run still treats cases; dates can restrict it |
-| N and initial state not reported | N and I(0) fitted; B(0) balanced start | Needed to run the model |
-| Rates printed per day | β_e, β_h, ν read per week, entered per day (÷ 7) | ν: only per week reproduces Table 2's R_e/R_h; β_e, β_h: per day would need N ≈ 193,000, fewer than the people vaccinated |
+| Constant vaccination φ = 0.05/day from day 0 | φ = 0 and a reactive OCV campaign | Lusaka's 2018 vaccination was a campaign |
+| Compartments S, V, I, R, B | Adds VI and VR | Vaccinated people are not vaccinated again while in VI or VR |
+| One sanitation efficacy ρ, from day 0 | Water and contact interventions, from 28 Dec 2017, effectiveness calibrated | Documented strengthening of the response |
+| Treatment and ν constant from day 0 | Interventions, switched on by date or threshold | Unchecked = off |
+| Treatment τ added to every case's exit rate (τ + γ) | A share p of cases treated after 1/τ days, the rest recover after 1/γ (weighted exits, as in the Ebola SEIHFR model) | Antibiotics and admission reach most, not all, cases; p is set directly |
+| β_e, β_h fitted with N not reported; contact and shedding per infectious person | β_e and β_h fitted (Bayesian) at Lusaka district's N, with the paper's split as a prior; β_h and ξ per share infectious (× N) | Identical at Lusaka's N; the same values work for any population |
+| Least squares, parametric bootstrap | Negative-binomial likelihood, NUTS | Full posterior; defaults = medians |
 
 ## Related models
 No other cholera model is on the repository's main branch. Two are being developed
@@ -537,20 +571,14 @@ gatherings, Finger et al. 2016), which is the one to use when spread between zon
 ## Development notes
 This model was developed with the support of an AI assistant (Claude, Anthropic), working
 with the modeller in conversation. The assistant extracted the equations and parameter
-values from the paper, searched the literature for how OCV doses are allocated (each
-reference was checked against the full text supplied by the modeller), fitted N and I(0),
-and wrote `model.py`, the tests and this file. Six independent AI reviews (separate agents
-that had not seen the development) checked the code, documentation and references against
-the paper, the cited sources and the checklist; their findings were fixed or documented.
-The fifth found that the digitised data had been placed one week too late; the official
-weekly counts were then collected from WHO AFRO and Zambian sources to confirm the dates.
-The sixth recomputed the results independently and checked the sources for the response
-measures. The modeller (Yingsi Lai) set the
-design choices, checked the references and reviewed the code, the fit and the
-documentation.
+values from the paper, searched the literature, wrote `model.py`, the tests, this file,
+`evidence.md` and the calibration code, and ran the calibration. Independent AI reviews
+checked the code, documentation and references; their findings were fixed or documented.
+The modeller (Yingsi Lai) set the design choices (interventions, data, which parameters to
+fit, how to set the defaults) and reviewed the work.
 
 ## Change history
-- October 2026: created by Yingsi Lai (WHO Hub for Pandemic and Epidemic Intelligence) as
+- October 2026: created by Yingsi Lai as
   `cholera_svirb_maity_model` (disease_type `cholera_svirb_maity`).
 - November 2026 (Yingsi Lai): VI and VR compartments added; OCV campaign changed to doses
   per day with two modes (by dates or by daily speed); sanitation split into water and
@@ -608,28 +636,111 @@ documentation.
   a fit at 98.5% coverage, N ≈ 193,000) and the paper's R0 stated as pointing against the
   per-week reading of β; the paper's own wave dates, the gatherings ban in SI No. 79 and the
   remaining misfit stated; related models listed.
+- November 2026 (Yingsi Lai): UAT showed that the Simulator form uses its generic field
+  names (Adherence, Transmission Reduction Rate, By Threshold) instead of this model's
+  labels; each intervention's description now starts with what to enter in each field.
+- December 2026 (Yingsi Lai): interventions reworked after the Ebola tracing model's
+  pattern, because the website shows every intervention with its generic Adherence and
+  Transmission Reduction fields. Treatment, bacteria removal and the OCV campaign are now
+  switches whose size is a model parameter (time to treatment; ν; new "OCV campaign:
+  target coverage" and "OCV campaign: duration"); unchecked means off, also in the
+  comparison run (treatment used to stay on). All five can be switched on by a start/end
+  threshold as well as by dates. The two zone fields for B(0) replaced by one number field,
+  "Initial V. cholerae in water (multiplier)", because the website cannot show a dropdown.
+  Population at risk fixed at Lusaka district (2,009,529); transmission scale, sanitation
+  effectiveness and starting cases calibrated with NumPyro NUTS to the 15 weekly counts
+  (defaults = posterior medians, ranges = 95% credible intervals; `evidence.md`).
+  Parameter descriptions shortened, without default-specific numbers.
+- December 2026 (Yingsi Lai), after an independent review of that rework: the threshold
+  hysteresis corrected (the switch's own decay kept it on, pinning prevalence at the end
+  threshold; a latch compartment now holds on/off); a threshold-started OCV campaign no
+  longer protects before its start plus the time to protection (a protected-days
+  compartment; total doses now exact); a threshold already reached at day 0 starts on, and
+  then counts in B(0) for bacteria removal; an end date on or after the last day keeps the
+  window open. Calibration made reproducible (reference β fixed in the code, chains started
+  apart) and re-run; defaults updated (β_e 0.0058404, β_h 1.41×10⁻⁷, starting cases
+  0.00006427%). Website inputs, R0's dependence on the zone population and the B(0) jump
+  documented; tests strengthened.
+- December 2026 (Yingsi Lai), after reviewing this document: β_e and β_h kept as inputs
+  with their original meanings, with contact and shedding written per share of the
+  population (β_h and ξ multiply (I + VI)/N; β_h = the paper's β_h × N, ξ = 10 × N), so the
+  same values give the same epidemic in proportion in any population and equal the paper's
+  form at Lusaka's N; β_e and β_h fitted directly, with the paper's split between the routes
+  as a prior (β_e 0.0059901, β_h 0.2743, R0 1.29 as an output). The
+  OCV campaign takes its coverage from the Adherence field and its length from its dates
+  (start to end, both included; the parameter "OCV campaign: target coverage" removed;
+  "duration" kept for threshold starts only). The vaccine efficacy moved from the parameter
+  "OCV vaccine: efficacy" to the OCV campaign's Transmission Reduction field (default 67%;
+  results unchanged). Compartment diagram, vaccine efficacy source and the website warnings
+  (pre-filled end date and thresholds) added. The zone field for B(0) relabelled
+  "Initial V. cholerae in water (multiplier)", with a plainer description; the φ
+  (S → V) description now says it is routine vaccination only and names the other ways
+  into V. φ moved from the transmission parameters (the website's "susceptible →
+  vaccinated" arrow) to the disease parameters ("Routine vaccination rate (phi)"), so it
+  is not shown as the only way from S to V; in a configuration, "phi" now sits under
+  Disease, and V_total is declared by the model (results unchanged). A configuration saved
+  before this change, with φ as the S → V transmission parameter, still works: the model
+  uses that value.
+- December 2026 (Yingsi Lai): treatment changed from the paper's extra exit rate for every
+  case (τ + γ) to a share of cases treated, with the exits weighted as in the Ebola SEIHFR
+  model (Legrand et al. 2007): new parameter "Treatment: share of cases treated" (p, 90%,
+  range 80–99%, an assumption; reported cases were nearly all treated). A case now stays
+  infectious longer on average (3.2 against 1.9 days), so the model was calibrated again
+  (β_e 0.0038086, β_h 0.1772, sanitation effectiveness 31.5%, starting cases 2.0; R0 1.41 as
+  an output; RMSE 87.4). The model reduces to the paper's Eq. 1 with Treatment off.
+- December 2026 (Yingsi Lai): the results summary for S showed the people returning to S
+  as immunity wanes, while the website labels that card "Remaining". S_total is now a copy
+  of S, so the card shows the people still susceptible on the last day. The B card already
+  showed the concentration remaining on the last day, but the website labels it
+  "Cumulative"; this is listed under Limits as a change needed in the simulator. Results
+  otherwise unchanged.
+- December 2026 (Yingsi Lai), after an independent review: warnings for configurations saved
+  on the earlier per-person scale of ξ and β_h (not converted), and a note on the old
+  `vaccine_efficacy` field;
+  the diagram's recovery label changed to r; the water-share profile range corrected to
+  2–98%; edge cases (an OCV campaign ending before the run; time to treatment above 5 days)
+  and the seven-range website uncertainty run documented; references completed (Posny,
+  Hartley, Mukandavire, the contact-form sources and the news and WHO sources cited in the
+  text). Results unchanged.
+- December 2026 (Yingsi Lai): the website label of R changed from "Recovered" to "Recovered
+  (unvaccinated)", next to "Recovered (vaccinated)", because OCV doses also move recovered
+  people from R to VR (doses are shared between S and R in proportion to their size, as in
+  campaigns that do not screen for past infection). The two arrows from and to R are
+  now named by the compartment's id ("infected → R", "R → susceptible"), because the
+  framework matches arrow ends by label or id. Saved configurations still find the
+  recovery and waning values through their field configurations (GAMMA, OMEGA). Results
+  unchanged.
+- December 2026 (Yingsi Lai): references added for sharing OCV doses between S and R
+  (Havumaki et al. 2019; Leung et al. 2022).
+- December 2026 (Yingsi Lai): new zone field "Initial V. cholerae in water (cells/mL)",
+  so users can enter their own starting concentration; above 0 it is used instead of the
+  multiplier, at 0 (the default) the multiplier applies as before. Results unchanged.
 
 ## References
 1. Maity B, Saha B, Ghosh I, Chattopadhyay J (2023) Model-based estimation of expected time to cholera extinction in Lusaka, Zambia. Bull Math Biol 85:55. doi:10.1007/s11538-023-01149-0
-2. Posny D, Wang J, Mukandavire Z, Modnak C (2015) Analyzing transmission dynamics of cholera with public health interventions. Math Biosci 264:38–53.
-3. Miller Neilan RL, Schaefer E, Gaff H, Fister KR, Lenhart S (2010) Modeling optimal intervention strategies for cholera. Bull Math Biol 72(8):2004–2018.
-4. Sardar T, Mukhopadhyay S, Bhowmick AR, Chattopadhyay J (2013) An optimal cost effectiveness study on Zimbabwe cholera seasonal data from 2008–2011. PLoS ONE 8(12):e81231.
-5. Mukandavire Z, Liao S, Wang J, Gaff H, Smith DL, Morris JG Jr (2011) Estimating the reproductive numbers for the 2008–2009 cholera outbreaks in Zimbabwe. PNAS 108(21):8767–8772.
-6. Hartley DM, Morris JG Jr, Smith DL (2006) Hyperinfectivity: a critical element in the ability of V. cholerae to cause epidemics? PLoS Med 3(1):e7.
-7. Azman AS, Luquero FJ, Ciglenecki I, Grais RF, Sack DA, Lessler J (2015) The impact of a one-dose versus two-dose oral cholera vaccine regimen in outbreak settings: a modeling study. PLoS Med 12(8):e1001867 (main text and S1 Text).
-8. Pasetto D, Finger F, Camacho A, Grandesso F, Cohuet S, Lemaitre JC, et al. (2018) Near real-time forecasting for cholera decision making in Haiti after Hurricane Matthew. PLoS Comput Biol 14(5):e1006127 (main text, Methods).
-9. Lee EC, Chao DL, Lemaitre JC, Matrajt L, Pasetto D, Perez-Saez J, et al. (2020) Achieving coordinated national immunity and cholera elimination in Haiti through vaccination: a modelling study. Lancet Glob Health 8(8):e1081–89 (appendix, model 4).
-10. Chao DL, Halloran ME, Longini IM Jr (2011) Vaccination strategies for epidemic cholera in Haiti with implications for the developing world. PNAS 108(17):7081–7085 (and SI).
-11. Ferreras E, et al. (2020) Alternative observational designs to estimate the effectiveness of one dose of oral cholera vaccine in Lusaka, Zambia. Epidemiol Infect 148:e78. doi:10.1017/S095026882000062X
-12. Global Task Force on Cholera Control, Case Management Working Group (2018) Technical note: use of antibiotics for the treatment and control of cholera. May 2018.
-13. WHO Regional Office for Africa (2018) Zambia cholera situation report No. 114, 2 February 2018.
-14. WHO Regional Office for Africa (2018) WHO supports the immunization of 1 million people against cholera in Zambia. News release, 10 January 2018.
-15. WHO Regional Office for Africa (2018) Zambia cholera situation report No. 115, 3 February 2018.
-16. World Health Organization (2017) Cholera – Zambia. Disease Outbreak News, 11 December 2017.
-17. Mazaba ML (2018) Hopeful: towards the tail end of the Zambia cholera 2017/2018 outbreak? (Editorial). Health Press Zambia Bull 2(5):1–3.
-18. Sinyange N, Brunkard JM, Kapata N, et al. (2018) Cholera epidemic — Lusaka, Zambia, October 2017–May 2018. MMWR Morb Mortal Wkly Rep 67(19):556–559.
-19. Republic of Zambia (2017) Public Health (Infected Areas) (Cholera) Regulations, 2017. Statutory Instrument No. 79 of 2017, commenced 28 December 2017 (ZambiaLII).
-20. Kapata N, Sinyange N, Mazaba ML, et al. (2018) A multisectoral emergency response approach to a cholera outbreak in Zambia: October 2017–February 2018. J Infect Dis 218(Suppl 3):S181–S183. doi:10.1093/infdis/jiy490
-21. ReliefWeb (2018) Zambia: Cholera Outbreak – Oct 2017 (EP-2017-000178-ZMB), WHO update of 26 January 2018.
-22. Daily Nation (Zambia) (2017) Lungu bans street vending, closes Soweto market. 30 December 2017.
-23. Reuters (Mfula C) (2018) Zambia declares curfew in Lusaka slum struck by cholera. January 2018 (curfew in Kanyama 18:00–06:00 from Sunday 7 January 2018).
+2. Miller Neilan RL, Schaefer E, Gaff H, Fister KR, Lenhart S (2010) Modeling optimal intervention strategies for cholera. Bull Math Biol 72(8):2004–2018.
+3. Pasetto D, Finger F, Camacho A, Grandesso F, Cohuet S, Lemaitre JC, et al. (2018) Near real-time forecasting for cholera decision making in Haiti after Hurricane Matthew. PLoS Comput Biol 14(5):e1006127.
+4. Ferreras E, et al. (2020) Alternative observational designs to estimate the effectiveness of one dose of oral cholera vaccine in Lusaka, Zambia. Epidemiol Infect 148:e78. doi:10.1017/S095026882000062X
+5. WHO Regional Office for Africa (2018) Zambia cholera situation report No. 114, 2 February 2018.
+6. WHO Regional Office for Africa (2018) WHO supports the immunization of 1 million people against cholera in Zambia. News release, 10 January 2018.
+7. Republic of Zambia (2017) Public Health (Infected Areas) (Cholera) Regulations, 2017. Statutory Instrument No. 79 of 2017, commenced 28 December 2017 (ZambiaLII).
+8. Kapata N, Sinyange N, Mazaba ML, et al. (2018) A multisectoral emergency response approach to a cholera outbreak in Zambia: October 2017–February 2018. J Infect Dis 218(Suppl 3):S181–S183. doi:10.1093/infdis/jiy490
+9. Sinyange N, Brunkard JM, Kapata N, et al. (2018) Cholera epidemic — Lusaka, Zambia, October 2017–May 2018. MMWR Morb Mortal Wkly Rep 67(19):556–559.
+10. Central Statistical Office (2012) and Zambia Statistics Agency (2022): census populations of Lusaka district, 1,747,152 (16 Oct 2010) and 2,212,301 (18 Aug 2022). Via citypopulation.de, "Lusaka (District, Zambia)".
+11. Legrand J, Grais RF, Boelle PY, Valleron AJ, Flahault A (2007) Understanding the dynamics of Ebola epidemics. Epidemiol Infect 135(4):610–621.
+12. Tembo D, Musonda NC, Simwaka M, Nkwemu C, Shumba S (2025) Rapid progression and short-term mortality during the January 2023 to July 2024 cholera outbreaks in Zambia: a retrospective facility-based study. PLoS One 20(12):e0330969.
+13. Posny D, Wang J, Mukandavire Z, Modnak C (2015) Analyzing transmission dynamics of cholera with public health interventions. Math Biosci 264:38–53.
+14. Hartley DM, Morris JG Jr, Smith DL (2006) Hyperinfectivity: a critical element in the ability of V. cholerae to cause epidemics? PLoS Med 3(1):e7.
+15. Mukandavire Z, Liao S, Wang J, Gaff H, Smith DL, Morris JG Jr (2011) Estimating the reproductive numbers for the 2008–2009 cholera outbreaks in Zimbabwe. PNAS 108(21):8767–8772.
+16. Hethcote HW (2000) The mathematics of infectious diseases. SIAM Rev 42(4):599–653.
+17. Keeling MJ, Rohani P (2008) Modeling Infectious Diseases in Humans and Animals. Princeton University Press.
+18. Tien JH, Earn DJD (2010) Multiple transmission pathways and disease dynamics in a waterborne pathogen model. Bull Math Biol 72(6):1506–1533.
+19. Eisenberg MC, Robertson SL, Tien JH (2013) Identifiability and estimation of multiple transmission pathways in cholera and waterborne disease. J Theor Biol 324:84–102.
+20. WHO AFRO (2018) Zambia cholera situation report No. 115, 3 February 2018.
+21. WHO (2017) Disease Outbreak News on cholera in Zambia, 11 December 2017.
+22. Mazaba (2018) Editorial, Health Press Zambia (weekly cases to 6 January 2018).
+23. ReliefWeb (2018) WHO figures on cholera in Zambia, 26 January 2018.
+24. Daily Nation (Zambia), 30 December 2017 (street vending ban and market closures announced 29 December).
+25. Reuters, January 2018 (curfew in Kanyama from 7 January).
+26. Havumaki J, Meza R, Phares CR, Date K, Eisenberg MC (2019) Comparing alternative cholera vaccination strategies in Maela refugee camp: using a transmission model in public health practice. BMC Infect Dis 19:1075.
+27. Leung T, Eaton J, Matrajt L (2022) Optimizing one-dose and two-dose cholera vaccine allocation in outbreak settings: a modeling study. PLoS Negl Trop Dis 16(4):e0010358.
