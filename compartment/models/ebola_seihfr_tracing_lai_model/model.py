@@ -456,14 +456,17 @@ class EbolaSeihfrTracingLaiModel(Model):
             citations=[
                 "Legrand J, Grais RF, Boelle PY, Valleron AJ, Flahault A. Understanding the "
                 "dynamics of Ebola epidemics. Epidemiol Infect. 2007;135(4):610-621.",
-                "Akilimali A, et al. Clinical characteristics of patients infected with "
+                "Akilimali P, et al. Clinical characteristics of patients infected with "
                 "Bundibugyo virus, DRC 2026. N Engl J Med. 2026. doi:10.1056/NEJMc2608070.",
-                "Kabasele K, et al. Bundibugyo virus disease outbreak response, DRC, 2026. "
-                "MMWR Morb Mortal Wkly Rep. 2026;75(35).",
-                "Oraby T, Falay D, Ndeffo-Mbah ML. Detection, isolation and leakage in the "
-                "2026 Bundibugyo virus outbreak, Ituri. medRxiv 2026.08.25.26361360.",
-                "Verheyden A, et al. Subnational reproduction numbers, Bundibugyo virus "
-                "disease, DRC 2026. medRxiv 2026.08.19.26360792.",
+                "Kabasele D, et al. Notes from the field: characteristics and monitoring of "
+                "the 2026 outbreak of Ebola disease caused by Bundibugyo virus, DRC, August "
+                "2026. MMWR Morb Mortal Wkly Rep. 2026;75(35).",
+                "Oraby T, Falay D, Ndeffo-Mbah ML. Impact of detection-isolation-leakage on "
+                "the 2026 DRC Bundibugyo ebolavirus outbreak. medRxiv 2026. "
+                "doi:10.64898/2026.08.25.26361360.",
+                "Verheyden JGL, Nzanzu Mudogo C, Jacquet W. Sub-national heterogeneity in "
+                "the time-varying reproduction number, 2026 Bundibugyo virus disease "
+                "outbreak, DRC. medRxiv 2026. doi:10.64898/2026.08.19.26360792.",
                 "Rosello A, et al. Ebola virus disease in the Democratic Republic of the "
                 "Congo, 1976-2014. eLife 2015;4:e09015.",
                 "Wanyana MW, et al. Performance and impact of contact tracing in the Sudan "
@@ -536,7 +539,7 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "mixing pool, so for a programme that quarantines contacts (Kenya 2026, "
                 "92-98.5% quarantined) this model overstates spread. Treatment-centre bed "
                 "planning. The treatment-centre stay is the remainder of the course (4.71 days "
-                "untraced, 7.04 traced) while real discharge requires two negative PCR "
+                "untraced, 7.05 traced) while real discharge requires two negative PCR "
                 "tests, so bed demand is understated. Small introductions and fadeout. The "
                 "model is deterministic and has no outbreak-size distribution; use a "
                 "stochastic model instead. Precise estimates of deaths averted by earlier "
@@ -601,8 +604,8 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "completeness, cfr_or_day, the seed and the scale-up period are "
                 "calibrated jointly (Bayesian, NUTS) to Ituri's confirmed cases and deaths "
                 "between situation reports, 31 May - 25 Oct 2026, and to the known-contact "
-                "share: R0 2.16 (95% credible interval 1.88-2.55) and Rc 0.837 "
-                "(0.79-0.88), against R = 0.83 read from the 1 Aug - 25 Oct plateau. Out "
+                "share: R0 2.16 (95% credible interval 1.92-2.54) and Rc 0.837 "
+                "(0.78-0.88), against R = 0.83 read from the 1 Aug - 25 Oct plateau. Out "
                 "of sample (data after 25 October set no parameter), cumulative confirmed "
                 "cases on 3, 17 and 24 November and 1 December 2026 are within 3.4% of the "
                 "reports and confirmed deaths within 1%. The province was chosen over "
@@ -684,7 +687,7 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "and general health facilities, private clinics and traditional healers before "
                 "diagnosis."
             ),
-            value_type=ValueType.RATE, default=0.176, default_min=0.1532, default_max=0.2078,
+            value_type=ValueType.RATE, default=0.176, default_min=0.1563, default_max=0.2068,
             min_value=0.0, max_value=5.0, unit="per day",
         )
         schema.add_parameter(
@@ -695,7 +698,7 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "effectiveness) x betaI. At 0 the Treatment-Centre Infection Control intervention "
                 "has no effect."
             ),
-            value_type=ValueType.RATE, default=0.0265, default_min=0.0231, default_max=0.0313,
+            value_type=ValueType.RATE, default=0.0265, default_min=0.0235, default_max=0.0311,
             min_value=0.0, max_value=5.0, unit="per day",
         )
         schema.add_parameter(
@@ -705,7 +708,7 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "before any safe burial: safe burial is applied separately, by the Safe Burial "
                 "intervention for community deaths and by s_etc for deaths in treatment centres."
             ),
-            value_type=ValueType.RATE, default=0.5388, default_min=0.4689, default_max=0.636,
+            value_type=ValueType.RATE, default=0.5388, default_min=0.4784, default_max=0.6328,
             min_value=0.0, max_value=5.0, unit="per day",
         )
 
@@ -864,7 +867,7 @@ class EbolaSeihfrTracingLaiModel(Model):
                 "Share of a detected case's contacts who are put on the contact list. Only "
                 "detected cases have their contacts listed."
             ),
-            value_type=ValueType.PERCENTAGE, default=26.8, default_min=18.6, default_max=36.0,
+            value_type=ValueType.PERCENTAGE, default=26.8, default_min=18.7, default_max=35.5,
             min_value=0.0, max_value=100.0, unit="%",
         )
         schema.add_parameter(
@@ -900,11 +903,11 @@ class EbolaSeihfrTracingLaiModel(Model):
             ("tracing", "Contact Tracing", "contact tracing", 7.0, 3.0, 21.0, 1.0, 60.0),
             ("case_finding", "Case Finding", "active case finding", 7.0, 3.0, 21.0, 1.0, 60.0),
             ("community", "Community", "community transmission control",
-             83.0, 74.0, 95.0, 0.0, 180.0),
+             83.0, 73.0, 96.0, 0.0, 180.0),
             ("hospital", "Treatment-Centre", "treatment-centre infection control",
-             83.0, 74.0, 95.0, 0.0, 180.0),
+             83.0, 73.0, 96.0, 0.0, 180.0),
             ("funeral", "Safe-Burial", "safe and dignified burial",
-             83.0, 74.0, 95.0, 0.0, 180.0),
+             83.0, 73.0, 96.0, 0.0, 180.0),
         ):
             schema.add_parameter(
                 name=f"{_iid}_ramp_days",
@@ -955,7 +958,9 @@ class EbolaSeihfrTracingLaiModel(Model):
             id="funeral_intervention", label="Safe and Dignified Burials",
             description=(
                 "Safe and dignified burial of people who died in the community. Deaths "
-                "inside treatment centres are handled by the separate parameter s_etc, not here.\n\n"
+                "inside treatment centres are handled by the separate parameter s_etc, not here "
+                "(if s_etc is below 100%, the bodies it sends to a traditional funeral are "
+                "covered too).\n\n"
                 "Multiplies betaF by (1 - completion x effectiveness), ramped in over the "
                 "Safe-Burial Scale-up Period. COMPLETION is the share of community deaths "
                 "that receive a safe burial; EFFECTIVENESS is the share of that body's "
@@ -1150,8 +1155,9 @@ class EbolaSeihfrTracingLaiModel(Model):
         (six hours) of the end date, or of prevalence falling to the end
         threshold, whatever the scale-up period.
 
-        Activation follows the framework's precedence: a start date wins if one
-        is set, otherwise a prevalence threshold.
+        A start date wins if one is set, otherwise a prevalence threshold. With
+        both, the threshold is ignored; the framework would also switch the
+        measure on by threshold outside the date window.
 
         * **Dated.** The start day is known before the run, so the strength is
           read off the calendar and the scale-up clock is left at zero.
@@ -1191,6 +1197,8 @@ class EbolaSeihfrTracingLaiModel(Model):
         # _CLOCK_MIN_DAYS (0 is a step) fills the clock more slowly than it
         # scales up, hence the rescaling; a step is at full strength while on.
         done = jnp.clip(elapsed * jnp.maximum(days, _CLOCK_MIN_DAYS) / safe, 0.0, 1.0)
+        # A step that stops within its first day (clock not yet full) drops at
+        # once to the clock value before emptying; only then is the stop abrupt.
         step = jnp.where(active > 0.5, 1.0, jnp.clip(elapsed, 0.0, 1.0))
         return jnp.where(days > 0, done, step), active
 
@@ -1385,7 +1393,9 @@ class EbolaSeihfrTracingLaiModel(Model):
         # Per-day rates of new infections whose source is, or will be, detected:
         # in time (contact still incubating when listed) and late (already ill).
         # F holds bodies from all chains and cannot distinguish them; the
-        # untraced notification share is used, which dominates it.
+        # untraced notification share is used, which dominates it. With
+        # s_etc < 100% F also holds bodies from treatment centres, whose source
+        # is known; they too get p_notify, which understates tracing slightly.
         in_time = (bI * (tau_u * I + tau_l * I_L + kappa * tau_t * I_T)
                    + bH * tau0 * H_all
                    + bF * tau0 * p_n * F)
